@@ -6,8 +6,7 @@ const emitEvent = require("../sockets/socketEvents");
 // Cookie configuration
 const cookieOptions = {
   httpOnly: true,
-  sameSite: "lax",
-  maxAge: 7 * 60 * 60 * 1000,
+  maxAge: 7* 60 * 60 * 1000,
 };
 
 // Email validation
@@ -251,7 +250,7 @@ const register = async (req, res) => {
           role: createdUser.role,
         },
         process.env.JWT_SECRET,
-        { expiresIn: "1h" }
+        { expiresIn: "7h" }
       );
 
       res.cookie("token", token, cookieOptions);
@@ -373,7 +372,7 @@ const login = async (req, res) => {
         role: user.role,
       },
       process.env.JWT_SECRET,
-      { expiresIn: "1h" }
+      { expiresIn: "7h" }
     );
 
     // 8. Store JWT in HTTP-only cookie
