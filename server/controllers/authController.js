@@ -4,10 +4,16 @@ const User = require("../models/User");
 const emitEvent = require("../sockets/socketEvents");
 
 // Cookie configuration
+const isProduction = process.env.NODE_ENV === "production";
+
 const cookieOptions = {
   httpOnly: true,
-  maxAge: 7* 60 * 60 * 1000,
+  secure: isProduction,
+  sameSite: "lax",
+  maxAge: 7 * 60 * 60 * 1000,
+  path: "/",
 };
+
 
 // Email validation
 const isValidEmail = (email) => {
