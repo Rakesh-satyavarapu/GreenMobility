@@ -9,7 +9,7 @@ const isProduction = process.env.NODE_ENV === "production";
 const cookieOptions = {
   httpOnly: true,
   secure: isProduction,
-  sameSite: "lax",
+  sameSite: "none",
   maxAge: 7 * 60 * 60 * 1000,
   path: "/",
 };
