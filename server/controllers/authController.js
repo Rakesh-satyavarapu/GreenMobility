@@ -6,6 +6,7 @@ const emitEvent = require("../sockets/socketEvents");
 // Cookie configuration
 const cookieOptions = {
   httpOnly: true,
+  secure: process.env.NODE_ENV === "production",
   sameSite: "lax",
   maxAge: 7 * 60 * 60 * 1000,
 };

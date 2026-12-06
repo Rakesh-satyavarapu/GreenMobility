@@ -1,7 +1,7 @@
 
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import axios from "axios";
+import api from "../../utils/api"
 
 function UserDashboard() {
   const navigate = useNavigate();
@@ -19,9 +19,8 @@ function UserDashboard() {
       setLoading(true);
       setError("");
 
-      const response = await axios.get(
-        "http://localhost:5000/api/users/dashboard",
-        { withCredentials: true }
+      const response = await api.get(
+        "/api/users/dashboard"
       );
 
       setDashboard(response.data.data);
