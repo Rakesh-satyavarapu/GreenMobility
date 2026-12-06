@@ -39,8 +39,13 @@ function getStatusClass(status) {
 function OperatorBookings() {
   const [bookings, setBookings] = useState([]);
   const [stations, setStations] = useState([]);
+
+  // Local fallback for sessions started during this page visit
   const [activeSessions, setActiveSessions] = useState({});
+
   const [stoppingId, setStoppingId] = useState(null);
+  const [startingId, setStartingId] = useState(null);
+
   const [stationId, setStationId] = useState("ALL");
   const [status, setStatus] = useState("ALL");
   const [search, setSearch] = useState("");
@@ -51,44 +56,46 @@ function OperatorBookings() {
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [startingId, setStartingId] = useState(null);
   const [success, setSuccess] = useState("");
 
   // Fetch bookings
-  const fetchBookings = useCallback(async (showLoader = true) => {
-    try {
-      if (showLoader) {
-        setLoading(true);
+  const fetchBookings = useCallback(
+    async (showLoader = true) => {
+      try {
+        if (showLoader) {
+          setLoading(true);
+        }
+
+        setError("");
+
+        const response = await api.get("/api/bookings/operator", {
+          params: {
+            status,
+            search: search.trim(),
+            stationId: stationId === "ALL" ? "" : stationId,
+            page,
+            limit: 10,
+          },
+        });
+
+        const data = response.data;
+
+        setBookings(data.bookings || []);
+        setStations(data.stations || []);
+        setTotalBookings(data.totalBookings || 0);
+        setTotalPages(data.totalPages || 1);
+      } catch (err) {
+        setError(
+          err.response?.data?.message || "Failed to load bookings"
+        );
+      } finally {
+        if (showLoader) {
+          setLoading(false);
+        }
       }
-
-      setError("");
-
-      const response = await api.get("/api/bookings/operator", {
-        params: {
-          status,
-          search: search.trim(),
-          stationId: stationId === "ALL" ? "" : stationId,
-          page,
-          limit: 10,
-        },
-      });
-
-      const data = response.data;
-
-      setBookings(data.bookings || []);
-      setStations(data.stations || []);
-      setTotalBookings(data.totalBookings || 0);
-      setTotalPages(data.totalPages || 1);
-    } catch (err) {
-      setError(
-        err.response?.data?.message || "Failed to load bookings"
-      );
-    } finally {
-      if (showLoader) {
-        setLoading(false);
-      }
-    }
-  }, [status, search, stationId, page]);
+    },
+    [status, search, stationId, page]
+  );
 
   // Initial fetch and filter changes
   useEffect(() => {
@@ -154,11 +161,13 @@ function OperatorBookings() {
         );
       }
 
+      // Store session locally immediately
       setActiveSessions((prev) => ({
         ...prev,
         [booking._id]: session,
       }));
 
+      // Fetch updated booking and active session from backend
       await fetchBookings(false);
 
       setSuccess(`Charging started for ${booking.bookingReference}`);
@@ -175,10 +184,12 @@ function OperatorBookings() {
 
   // Stop charging
   const stopCharging = async (booking) => {
-    const session = activeSessions[booking._id];
+    // Prefer the active session returned by the backend
+    const session =
+      booking.activeSession || activeSessions[booking._id];
 
     if (!session?._id) {
-      setError("Active charging session not found.");
+      setError("Active charging session not found. Please refresh.");
       return;
     }
 
@@ -198,12 +209,14 @@ function OperatorBookings() {
         {}
       );
 
+      // Remove the locally stored session
       setActiveSessions((prev) => {
         const updated = { ...prev };
         delete updated[booking._id];
         return updated;
       });
 
+      // Backend will now return activeSession: null
       await fetchBookings(false);
 
       setSuccess(
@@ -252,6 +265,7 @@ function OperatorBookings() {
       <div className="booking-filter-card">
         <div className="booking-filter-group">
           <label>Station</label>
+
           <select
             value={stationId}
             onChange={(e) => handleStationChange(e.target.value)}
@@ -268,6 +282,7 @@ function OperatorBookings() {
 
         <div className="booking-filter-group booking-search-group">
           <label>Search Booking</label>
+
           <input
             type="text"
             placeholder="Enter booking reference..."
@@ -315,7 +330,13 @@ function OperatorBookings() {
       ) : (
         <div className="booking-list">
           {bookings.map((booking) => {
+            // Backend active session is the primary source.
+            // Local state is a fallback immediately after starting.
+            const activeSession =
+              booking.activeSession || activeSessions[booking._id];
+
             const canStart =
+              !activeSession &&
               booking.status === "CHECKED_IN" &&
               booking.depositStatus === "PAID" &&
               booking.chargerId?._id &&
@@ -328,6 +349,7 @@ function OperatorBookings() {
                     <span className="booking-reference-label">
                       BOOKING REFERENCE
                     </span>
+
                     <h3>{booking.bookingReference}</h3>
                   </div>
 
@@ -345,6 +367,7 @@ function OperatorBookings() {
                     <span>Customer</span>
                     <strong>{booking.userId?.name || "—"}</strong>
                     <small>{booking.userId?.email || "—"}</small>
+
                     {booking.userId?.phone && (
                       <small>{booking.userId.phone}</small>
                     )}
@@ -352,12 +375,15 @@ function OperatorBookings() {
 
                   <div className="booking-info-item">
                     <span>Vehicle</span>
+
                     <strong>
                       {booking.vehicleId?.vehicleName || "—"}
                     </strong>
+
                     <small>
                       {booking.vehicleId?.registrationNumber || "—"}
                     </small>
+
                     <small>
                       {booking.vehicleId?.connectorType || "—"}
                     </small>
@@ -366,6 +392,7 @@ function OperatorBookings() {
                   <div className="booking-info-item">
                     <span>Station</span>
                     <strong>{booking.stationId?.name || "—"}</strong>
+
                     <small>
                       {booking.stationId?.stationCode || "—"}
                     </small>
@@ -373,14 +400,17 @@ function OperatorBookings() {
 
                   <div className="booking-info-item">
                     <span>Charger</span>
+
                     <strong>
                       {booking.chargerId?.chargerCode || "—"}
                     </strong>
+
                     <small>
                       {booking.chargerId?.powerKW
                         ? `${booking.chargerId.powerKW} kW`
                         : "—"}
                     </small>
+
                     <small>
                       {booking.chargerId?.connectorType || "—"}
                     </small>
@@ -401,9 +431,11 @@ function OperatorBookings() {
 
                     <div>
                       <span>Security deposit</span>
+
                       <strong>
                         {formatMoney(booking.securityDepositPaise)}
                       </strong>
+
                       <small>
                         {booking.depositStatus?.replaceAll("_", " ") ||
                           "—"}
@@ -412,7 +444,7 @@ function OperatorBookings() {
                   </div>
 
                   <div className="booking-actions">
-                    {activeSessions[booking._id] ? (
+                    {activeSession ? (
                       <button
                         className="booking-stop-btn"
                         onClick={() => stopCharging(booking)}

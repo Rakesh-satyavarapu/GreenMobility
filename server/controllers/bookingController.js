@@ -1044,7 +1044,7 @@ const getOperatorBookings = async (req, res) => {
       });
     }
 
-    // If stationId is supplied, ensure it belongs to this operator
+    // Validate selected station belongs to this operator
     let stationFilter = assignedStationIds;
 
     if (stationId) {
@@ -1066,7 +1066,9 @@ const getOperatorBookings = async (req, res) => {
         });
       }
 
-      stationFilter = [new mongoose.Types.ObjectId(stationId)];
+      stationFilter = [
+        new mongoose.Types.ObjectId(stationId),
+      ];
     }
 
     // Pagination
@@ -1130,14 +1132,41 @@ const getOperatorBookings = async (req, res) => {
       Booking.countDocuments(query),
     ]);
 
+    // Fetch active charging sessions for these bookings
+    const bookingIds = bookings.map((booking) => booking._id);
+
+    const activeSessions = await ChargingSession.find({
+      bookingId: { $in: bookingIds },
+      status: "ACTIVE",
+    })
+      .select(
+        "_id sessionReference bookingId chargerId stationId startedAt status"
+      )
+      .lean();
+
+    // Map active sessions to their respective bookings
+    const activeSessionMap = new Map(
+      activeSessions.map((session) => [
+        session.bookingId.toString(),
+        session,
+      ])
+    );
+
+    // Attach activeSession to every booking
+    const bookingsWithSessions = bookings.map((booking) => ({
+      ...booking,
+      activeSession:
+        activeSessionMap.get(booking._id.toString()) || null,
+    }));
+
     return res.status(200).json({
       success: true,
-      count: bookings.length,
+      count: bookingsWithSessions.length,
       totalBookings,
       currentPage,
       totalPages: Math.ceil(totalBookings / pageSize),
       stations: assignedStations,
-      bookings,
+      bookings: bookingsWithSessions,
     });
 
   } catch (error) {
@@ -1149,6 +1178,5 @@ const getOperatorBookings = async (req, res) => {
     });
   }
 };
-
 
 module.exports = {createBooking,getMyBookings,getAllBookings,getOperatorBookings,getBookingById,checkInBooking,rescheduleBooking,cancelBooking,checkChargerAvailability};

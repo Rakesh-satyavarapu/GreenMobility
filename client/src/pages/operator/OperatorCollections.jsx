@@ -10,6 +10,13 @@ function formatMoney(paise) {
   })}`;
 }
 
+function getReceivedAmount(invoice) {
+  const paymentReceived = Number(invoice.amountPaidPaise || 0);
+  const depositApplied = Number(invoice.securityDepositAppliedPaise || 0);
+
+  return paymentReceived + depositApplied;
+}
+
 function formatDate(date) {
   if (!date) return "—";
 
@@ -116,7 +123,7 @@ function OperatorCollections() {
   );
 
   const collectedAmount = filteredInvoices.reduce(
-    (total, invoice) => total + (invoice.amountPaidPaise || 0),
+    (total, invoice) => total + getReceivedAmount(invoice),
     0
   );
 
@@ -346,8 +353,10 @@ function OperatorCollections() {
             <i className="bi bi-cash-stack"></i>
           </div>
           <div>
-            <span>Amount Paid</span>
-            <h3>{formatMoney(collectedAmount)}</h3>
+            <span>Received Amount</span>
+            <strong>
+              {formatMoney(getReceivedAmount(invoice))}
+            </strong>
           </div>
         </div>
 
