@@ -24,20 +24,6 @@ function MyPayments() {
 
       const response = await api.get("/api/payments/my-payments");
 
-console.log("PAYMENT API RESPONSE:", response.data);
-console.log("ALL PAYMENTS:", response.data.payments);
-
-console.table(
-  (response.data.payments || []).map((p) => ({
-    id: p._id,
-    type: p.paymentType,
-    status: p.status,
-    amount: p.amountPaise,
-    userId: p.userId,
-    parentPaymentId: p.parentPaymentId,
-  }))
-);
-
       if (response.data.success) {
         setPayments(response.data.payments || []);
       } else {

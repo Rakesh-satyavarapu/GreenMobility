@@ -29,6 +29,7 @@ const userSchema = new mongoose.Schema(
         /^[0-9]{10}$/,
         "Phone number must contain 10 digits",
       ],
+      unique: [true, "Phone number already exists"],
     },
 
     password: {

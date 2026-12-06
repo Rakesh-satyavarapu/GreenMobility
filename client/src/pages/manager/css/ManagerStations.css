@@ -1,0 +1,223 @@
+
+.manager-stations-page {
+  width: 100%;
+}
+
+.manager-page-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 15px;
+  margin-bottom: 25px;
+}
+
+.manager-page-header h2 {
+  margin: 0 0 6px;
+  font-size: 23px;
+}
+
+.manager-page-header p {
+  margin: 0;
+  color: #777;
+}
+
+.manager-refresh-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 15px;
+  border: 1px solid #ddd;
+  border-radius: 7px;
+  background: white;
+  cursor: pointer;
+}
+
+.manager-station-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+  gap: 20px;
+}
+
+.manager-station-card {
+  padding: 20px;
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+  background: white;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+}
+
+.manager-station-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 18px;
+}
+
+.manager-station-header h3 {
+  margin: 0 0 5px;
+  font-size: 18px;
+}
+
+.manager-station-header span {
+  color: #777;
+  font-size: 13px;
+}
+
+.manager-station-active {
+  padding: 5px 9px;
+  border-radius: 20px;
+  background: #e8f7ed;
+  color: #16803c !important;
+  font-size: 11px !important;
+  font-weight: 600;
+}
+
+.manager-station-info {
+  padding-bottom: 15px;
+  border-bottom: 1px solid #eee;
+}
+
+.manager-station-info p {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  color: #555;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.manager-station-info svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.manager-station-section {
+  margin-top: 18px;
+}
+
+.manager-station-section h4 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 12px;
+  font-size: 15px;
+}
+
+.manager-charger-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.manager-charger-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 11px;
+  border-radius: 8px;
+  background: #f8fafc;
+}
+
+.manager-charger-item strong,
+.manager-charger-item small {
+  display: block;
+}
+
+.manager-charger-item strong {
+  font-size: 13px;
+}
+
+.manager-charger-item small {
+  margin-top: 4px;
+  color: #777;
+}
+
+.manager-status {
+  padding: 5px 8px;
+  border-radius: 20px;
+  font-size: 10px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.status-available {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.status-charging {
+  background: #dbeafe;
+  color: #1d4ed8;
+}
+
+.status-reserved {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.status-faulty,
+.status-maintenance {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+.status-inactive {
+  background: #e5e7eb;
+  color: #374151;
+}
+
+.manager-staff-info p {
+  margin: 6px 0;
+  font-size: 13px;
+}
+
+.manager-staff-names {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 10px;
+}
+
+.manager-staff-names span {
+  padding: 6px 9px;
+  border-radius: 6px;
+  background: #f1f5f9;
+  color: #475569;
+  font-size: 11px;
+}
+
+.manager-muted {
+  color: #888;
+  font-size: 13px;
+}
+
+.manager-loading,
+.manager-empty {
+  padding: 50px 20px;
+  text-align: center;
+  color: #777;
+}
+
+.manager-empty svg {
+  color: #94a3b8;
+}
+
+.manager-error {
+  margin-bottom: 18px;
+  padding: 12px;
+  border-radius: 7px;
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+@media (max-width: 600px) {
+  .manager-page-header {
+    align-items: flex-start;
+  }
+
+  .manager-page-header h2 {
+    font-size: 19px;
+  }
+}

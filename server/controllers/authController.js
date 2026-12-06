@@ -1,6 +1,7 @@
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 const User = require("../models/User");
+const emitEvent = require("../sockets/socketEvents");
 
 // Cookie configuration
 const cookieOptions = {
@@ -209,11 +210,21 @@ const register = async (req, res) => {
 
     // 9. Check existing user
     const existingUser = await User.findOne({ email });
+    const existingPhoneUser = phone
+      ? await User.findOne({ phone })
+      : null;
 
     if (existingUser) {
       return res.status(409).json({
         success: false,
         message: "Email already exists",
+      });
+    }
+
+    if (existingPhoneUser) {
+      return res.status(409).json({
+        success: false,
+        message: "Phone number already exists",
       });
     }
 
@@ -246,6 +257,12 @@ const register = async (req, res) => {
 
       res.cookie("token", token, cookieOptions);
     }
+
+    emitEvent(req, "user:registered", {
+      userId: createdUser._id,
+      role: createdUser.role,
+      accountStatus: createdUser.accountStatus,
+    });
 
     // 13. Response
     return res.status(201).json({
@@ -314,7 +331,6 @@ const login = async (req, res) => {
 
     // 3. Find user
     const user = await User.findOne({ email }).select("+password");
-
     if (!user) {
       return res.status(401).json({
         success: false,
@@ -364,6 +380,11 @@ const login = async (req, res) => {
     // 8. Store JWT in HTTP-only cookie
     res.cookie("token", token, cookieOptions);
 
+    emitEvent(req, "user:loggedIn", {
+      userId: user._id,
+      role: user.role,
+    });
+
     // 9. Response
     return res.status(200).json({
       success: true,
@@ -390,6 +411,8 @@ const login = async (req, res) => {
 // Logout
 const logout = (req, res) => {
   res.clearCookie("token", cookieOptions);
+
+  emitEvent(req, "user:loggedOut", {});
 
   return res.status(200).json({
     success: true,

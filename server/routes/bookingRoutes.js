@@ -1,7 +1,7 @@
 const express = require("express");
 const router = express.Router();
 
-const {createBooking,getMyBookings,getBookingById,checkInBooking,rescheduleBooking,cancelBooking,checkChargerAvailability} = require("../controllers/bookingController");
+const {createBooking,getMyBookings,getOperatorBookings,getAllBookings,getBookingById,checkInBooking,rescheduleBooking,cancelBooking,checkChargerAvailability} = require("../controllers/bookingController");
 
 
 const { isLoggedIn } = require("../middlewares/authMiddleware");
@@ -10,6 +10,10 @@ const { authorizeRoles } = require("../middlewares/roleMiddleware");
 // All booking routes require login.
 router.use(isLoggedIn);
 
+// Admin route
+router.get("/", authorizeRoles("ADMIN"), getAllBookings);
+// Operator route
+router.get("/operator",authorizeRoles("STATION_OPERATOR"), getOperatorBookings);
 // EV Owner routes
 router.post("/", authorizeRoles("EV_OWNER"), createBooking);
 router.get("/my-bookings",authorizeRoles("EV_OWNER"),getMyBookings);

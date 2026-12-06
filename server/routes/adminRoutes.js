@@ -19,6 +19,10 @@ const {
     updateStaff
 } = require("../controllers/adminController");
 
+const {
+    getAdminAnalytics
+} = require("../controllers/analyticsController");
+
 const { isLoggedIn } = require("../middlewares/authMiddleware");
 const { authorizeRoles } = require("../middlewares/roleMiddleware");
 
@@ -28,6 +32,8 @@ router.use(authorizeRoles("ADMIN"));
 
 // Dashboard
 router.get("/dashboard", getAdminDashboard);
+// Analytics & Reports
+router.get("/analytics", getAdminAnalytics);
 
 // User management
 router.get("/users", getAllUsers);

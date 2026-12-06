@@ -1,133 +1,74 @@
 
 import { NavLink } from "react-router-dom";
+import {
+  LayoutDashboard,
+  Users,
+  MapPin,
+  Zap,
+  CalendarCheck,
+  Activity,
+  Wrench,
+  CreditCard,
+  Receipt,
+  X,
+  Leaf,
+  IndianRupee
+} from "lucide-react";
 
-function AdminSidebar() {
+const navigation = [
+  { label: "Dashboard", path: "/admin", icon: LayoutDashboard, end: true },
+  { label: "Users & Staff", path: "/admin/users", icon: Users },
+  { label: "Stations", path: "/admin/stations", icon: MapPin },
+  { label: "Chargers", path: "/admin/chargers", icon: Zap },
+  { label: "Bookings", path: "/admin/bookings", icon: CalendarCheck },
+  { label: "Charging Sessions", path: "/admin/sessions", icon: Activity },
+  { label: "Maintenance", path: "/admin/maintenance", icon: Wrench },
+  { label: "Payments", path: "/admin/payments", icon: CreditCard },
+  { label: "Invoices", path: "/admin/invoices", icon: Receipt },
+  { label: "Manage Tariffs",path: "/admin/tariffs",icon:IndianRupee}
+];
 
-  const linkClass = ({ isActive }) =>
-    `nav-link d-flex align-items-center gap-2 px-3 py-2 rounded mb-1 ${
-      isActive
-        ? "bg-success text-white"
-        : "text-dark"
-    }`;
-
+function AdminSidebar({ isOpen, onClose }) {
   return (
-    <aside
-      className="bg-white border-end shadow-sm d-flex flex-column"
-      style={{
-        width: "260px",
-        minHeight: "100vh",
-        flexShrink: 0,
-      }}
-    >
-      {/* Brand */}
-      <div className="p-4 border-bottom">
-        <h4 className="text-success fw-bold mb-1">
-          <i className="bi bi-ev-front-fill me-2"></i>
-          Green Charge
-        </h4>
-        <small className="text-muted">Admin Panel</small>
+    <aside className={`admin-sidebar ${isOpen ? "sidebar-open" : ""}`}>
+      <div className="sidebar-brand">
+        <div className="brand-icon">
+          <Leaf size={21} />
+        </div>
+        <span>Green Mobility Hub</span>
+
+        <button
+          className="sidebar-close"
+          onClick={onClose}
+          aria-label="Close menu"
+        >
+          <X size={21} />
+        </button>
       </div>
 
-      {/* Navigation */}
-      <div className="p-3 flex-grow-1 overflow-auto">
-
-        {/* Dashboard */}
-        <small className="text-muted fw-bold px-3">
-          OVERVIEW
-        </small>
-
-        <nav className="nav flex-column mt-2 mb-4">
-          <NavLink to="/admin" end className={linkClass}>
-            <i className="bi bi-speedometer2"></i>
-            Dashboard
+      <nav className="sidebar-navigation">
+        {navigation.map(({ label, path, icon: Icon, end }) => (
+          <NavLink
+            key={path}
+            to={path}
+            end={end}
+            onClick={onClose}
+            className={({ isActive }) =>
+              `sidebar-link ${isActive ? "active" : ""}`
+            }
+          >
+            <Icon size={19} strokeWidth={1.9} />
+            <span>{label}</span>
           </NavLink>
-        </nav>
+        ))}
+      </nav>
 
-        {/* User Management */}
-        <small className="text-muted fw-bold px-3">
-          USER MANAGEMENT
-        </small>
-
-        <nav className="nav flex-column mt-2 mb-4">
-          <NavLink to="/admin/users" className={linkClass}>
-            <i className="bi bi-people"></i>
-            All Users
-          </NavLink>
-
-          <NavLink to="/admin/staff" className={linkClass}>
-            <i className="bi bi-person-badge"></i>
-            All Staff
-          </NavLink>
-
-          <NavLink to="/admin/staff/pending" className={linkClass}>
-            <i className="bi bi-person-check"></i>
-            Pending Approvals
-          </NavLink>
-        </nav>
-
-        {/* Network Management */}
-        <small className="text-muted fw-bold px-3">
-          NETWORK MANAGEMENT
-        </small>
-
-        <nav className="nav flex-column mt-2 mb-4">
-          <NavLink to="/admin/stations" className={linkClass}>
-            <i className="bi bi-geo-alt"></i>
-            Stations
-          </NavLink>
-
-          <NavLink to="/admin/chargers" className={linkClass}>
-            <i className="bi bi-ev-station"></i>
-            Chargers
-          </NavLink>
-        </nav>
-
-        {/* Operations */}
-        <small className="text-muted fw-bold px-3">
-          OPERATIONS
-        </small>
-
-        <nav className="nav flex-column mt-2 mb-4">
-          <NavLink to="/admin/bookings" className={linkClass}>
-            <i className="bi bi-calendar-check"></i>
-            Bookings
-          </NavLink>
-
-          <NavLink to="/admin/sessions" className={linkClass}>
-            <i className="bi bi-lightning-charge"></i>
-            Charging Sessions
-          </NavLink>
-
-          <NavLink to="/admin/maintenance" className={linkClass}>
-            <i className="bi bi-tools"></i>
-            Maintenance
-          </NavLink>
-        </nav>
-
-        {/* Finance */}
-        <small className="text-muted fw-bold px-3">
-          FINANCE
-        </small>
-
-        <nav className="nav flex-column mt-2">
-          <NavLink to="/admin/payments" className={linkClass}>
-            <i className="bi bi-credit-card"></i>
-            Payments
-          </NavLink>
-
-          <NavLink to="/admin/invoices" className={linkClass}>
-            <i className="bi bi-receipt"></i>
-            Invoices
-          </NavLink>
-        </nav>
-
-      </div>
-
-      {/* Footer */}
-      <div className="border-top p-3">
-        <small className="text-muted">
-          Green Mobility Charge Hub
-        </small>
+      <div className="sidebar-footer">
+        <div className="admin-avatar">A</div>
+        <div>
+          <div className="admin-name">Network Administrator</div>
+          <div className="admin-role">Administrator</div>
+        </div>
       </div>
     </aside>
   );

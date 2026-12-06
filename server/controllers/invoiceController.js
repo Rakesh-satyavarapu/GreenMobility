@@ -1,7 +1,8 @@
 const crypto = require("crypto");
 const mongoose = require("mongoose");
-
+const {  processUnusedDepositRefund} = require("../services/refundService");
 const Invoice = require("../models/Invoice");
+const Station = require("../models/Station");
 const ChargingSession = require("../models/ChargingSession");
 const Tariff = require("../models/Tariff");
 const Booking = require("../models/Booking");
@@ -46,6 +47,19 @@ const generateInvoice = async (req, res) => {
       if (req.user.role === "EV_OWNER") {
         query.userId = req.user.userId;
       }
+
+      if (req.user.role === "STATION_OPERATOR") {
+      const assignedStations = await Station.find({
+        isActive: true,
+        "staff.operators": req.user.userId,
+      })
+        .select("_id")
+        .session(mongoSession);
+
+      query.stationId = {
+        $in: assignedStations.map((station) => station._id),
+      };
+    }
 
       const chargingSession = await ChargingSession.findOne(query)
         .session(mongoSession);
@@ -209,7 +223,8 @@ const generateInvoice = async (req, res) => {
             sessionId: chargingSession._id,
             bookingId: booking ? booking._id : null,
             stationId: chargingSession.stationId,
-            userId: chargingSession.userId,
+            userId: chargingSession.userId || null,
+            guestCustomerId: chargingSession.guestCustomerId || null,
             depositPaymentId: depositPayment ? depositPayment._id : null,
             energyConsumedWh: chargingSession.energyConsumedWh,
             energyChargePaise,
@@ -243,12 +258,31 @@ const generateInvoice = async (req, res) => {
       }
     });
 
+    // Automatically refund the unused security deposit.
+    // This runs only after the MongoDB transaction has committed.
+    if (invoice && invoice.depositRefundPaise > 0) {
+      try {
+        await processUnusedDepositRefund({
+          invoiceId: invoice._id,
+        });
+
+        // Reload invoice to return its latest refund status.
+        invoice = await Invoice.findById(invoice._id);
+      } catch (refundError) {
+        // Invoice generation must not fail because of a refund issue.
+        console.error(
+          `Automatic unused deposit refund failed for invoice ${invoice._id}:`,
+          refundError
+        );
+      }
+    }
+
     return res.status(200).json({
       success: true,
       message: "Invoice generated successfully",
       invoice,
     });
-
+    
   } catch (error) {
     if (error.code === 11000) {
       const existingInvoice = await Invoice.findOne({ sessionId });
@@ -289,7 +323,6 @@ const generateInvoice = async (req, res) => {
   }
 };
 
-
 // 2. Get My Invoices
 const getMyInvoices = async (req, res) => {
   try {
@@ -299,6 +332,10 @@ const getMyInvoices = async (req, res) => {
       .populate({
         path: "sessionId",
         select: "sessionReference startedAt chargingCompletedAt energyConsumedWh",
+      })
+      .populate({
+        path: "stationId",
+        select: "name address",
       })
       .sort({ issuedAt: -1 });
 
@@ -317,7 +354,6 @@ const getMyInvoices = async (req, res) => {
     });
   }
 };
-
 
 // 3. Get Invoice By ID
 const getInvoiceById = async (req, res) => {
@@ -341,6 +377,10 @@ const getInvoiceById = async (req, res) => {
       .populate({
         path: "sessionId",
         select: "sessionReference startedAt chargingCompletedAt disconnectedAt energyConsumedWh durationSeconds",
+      })
+      .populate({
+        path: "stationId",
+        select: "name address",
       });
 
     if (!invoice) {
@@ -365,7 +405,6 @@ const getInvoiceById = async (req, res) => {
   }
 };
 
-
 // 4. Get All Invoices (ADMIN)
 const getAllInvoices = async (req, res) => {
   try {
@@ -374,6 +413,10 @@ const getAllInvoices = async (req, res) => {
       .populate({
         path: "sessionId",
         select: "sessionReference energyConsumedWh startedAt",
+      })
+      .populate({
+        path: "stationId",
+        select: "name address",
       })
       .sort({ issuedAt: -1 });
 
@@ -393,12 +436,88 @@ const getAllInvoices = async (req, res) => {
   }
 };
 
+// 5. Get Operator Invoices
+
+const getOperatorInvoices = async (req, res) => {
+  try {
+    const { status } = req.query;
+
+    const stations = await Station.find({
+      isActive: true,
+      "staff.operators": req.user.userId,
+    }).select("_id stationCode name");
+
+    const stationIds = stations.map((station) => station._id);
+
+    if (stationIds.length === 0) {
+      return res.status(200).json({
+        success: true,
+        count: 0,
+        stations: [],
+        invoices: [],
+      });
+    }
+
+    // Fetch invoices belonging to the operator's assigned stations.
+    // Includes both booked and walk-in charging sessions.
+    const query = {
+      stationId: { $in: stationIds },
+    };
+
+    if (status && status !== "ALL") {
+      query.status = status;
+    }
+
+    const invoices = await Invoice.find(query)
+      .populate("userId", "name email phone")
+      .populate(
+        "guestCustomerId",
+        "name phone vehicleName registrationNumber connectorType"
+      )
+      .populate({
+        path: "sessionId",
+        select:
+          "sessionReference stationId chargerId vehicleId startedAt chargingCompletedAt disconnectedAt energyConsumedWh status bookingId",
+        populate: [
+          {
+            path: "stationId",
+            select: "stationCode name address",
+          },
+          {
+            path: "chargerId",
+            select: "chargerCode connectorType powerKW",
+          },
+          {
+            path: "vehicleId",
+            select: "vehicleName registrationNumber connectorType",
+          },
+        ],
+      })
+      .sort({ issuedAt: -1 })
+      .lean();
+
+    return res.status(200).json({
+      success: true,
+      count: invoices.length,
+      stations,
+      invoices,
+    });
+  } catch (error) {
+    console.error("Get operator invoices error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to fetch station invoices",
+    });
+  }
+};
 
 module.exports = {
   generateInvoice,
   getMyInvoices,
   getInvoiceById,
   getAllInvoices,
+  getOperatorInvoices
 };
 
 

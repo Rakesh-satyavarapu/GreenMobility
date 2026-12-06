@@ -1,20 +1,24 @@
 const Station = require("../models/Station");
+const Tariff = require("../models/Tariff");
 const Charger = require("../models/Charger");
 const Booking = require("../models/Booking");
 const ChargingSession = require("../models/ChargingSession");
+const emitEvent = require("../sockets/socketEvents");
 
 // Create station (Admin only)
 const createStation = async (req, res) => {
+  let createdStationId = null;
+
   try {
     const {
-  stationCode,
-  name,
-  address,
-  location,
-  operatingHours
-} = req.body;
+      stationCode,
+      name,
+      address,
+      location,
+      operatingHours
+    } = req.body;
 
-const { latitude, longitude } = location || {};
+    const { latitude, longitude } = location || {};
 
     // Validate required fields
     if (
@@ -45,15 +49,19 @@ const { latitude, longitude } = location || {};
 
     const { street, city, state, postalCode, country } = address;
 
-    if (!street?.trim() || !city?.trim() || !state?.trim() ||
-        !postalCode?.trim() || !country?.trim()) {
+    if (
+      !street?.trim() ||
+      !city?.trim() ||
+      !state?.trim() ||
+      !postalCode?.trim() ||
+      !country?.trim()
+    ) {
       return res.status(400).json({
         success: false,
         message: "Complete station address is required"
       });
     }
 
-    // Validate station name
     if (name.trim().length < 3 || name.trim().length > 100) {
       return res.status(400).json({
         success: false,
@@ -61,7 +69,6 @@ const { latitude, longitude } = location || {};
       });
     }
 
-    // Validate coordinates
     if (
       typeof latitude !== "number" ||
       typeof longitude !== "number" ||
@@ -92,7 +99,7 @@ const { latitude, longitude } = location || {};
       });
     }
 
-    // Create station
+    // 1. Create station
     const station = await Station.create({
       stationCode: normalizedCode,
       name: name.trim(),
@@ -111,13 +118,51 @@ const { latitude, longitude } = location || {};
       isActive: true
     });
 
+    createdStationId = station._id;
+
+    // 2. Automatically create default tariff
+    const tariff = await Tariff.create({
+      stationId: station._id,
+      name: "Default Tariff",
+
+      // Default rates (provisional)
+      normalRatePaisePerKWh: 800, // ₹8 per kWh
+      peakRatePaisePerKWh: 1000,  // ₹10 per kWh
+
+      peakHours: [],
+
+      idleFeePaisePerMinute: 0,
+      idleGracePeriodMinutes: 10,
+
+      platformFeePaise: 2000, // ₹20
+
+      effectiveFrom: new Date(),
+      effectiveUntil: null,
+      isActive: true
+    });
+
+    emitEvent(req, "station:created", {
+      stationId: station._id,
+    });
+
     return res.status(201).json({
       success: true,
-      message: "Station created successfully",
-      station
+      message: "Station and default tariff created successfully",
+      station,
+      tariff
     });
 
   } catch (error) {
+
+    // If tariff creation fails, remove the newly created station
+    if (createdStationId) {
+      try {
+        await Station.deleteOne({ _id: createdStationId });
+      } catch (rollbackError) {
+        console.error("Station rollback failed:", rollbackError);
+      }
+    }
+
     if (error.code === 11000) {
       return res.status(409).json({
         success: false,
@@ -136,11 +181,10 @@ const { latitude, longitude } = location || {};
 
     return res.status(500).json({
       success: false,
-      message: "Failed to create station"
+      message: "Failed to create station and default tariff"
     });
   }
 };
-
 
 // Get all active stations (Public)
 const getAllStations = async (req, res) => {
@@ -165,7 +209,75 @@ const getAllStations = async (req, res) => {
   }
 };
 
+// Get stations assigned to the logged-in operator or technician
+const getMyAssignedStations = async (req, res) => {
+  try {
+    const userId = req.user.userId;
+    const role = req.user.role;
 
+    let staffField;
+    let populatePath;
+
+    if (role === "STATION_OPERATOR") {
+      staffField = "staff.operators";
+      populatePath = "staff.operators";
+    } else if (role === "MAINTENANCE_TECHNICIAN") {
+      staffField = "staff.technicians";
+      populatePath = "staff.technicians";
+    } else if (role === "OPERATIONS_MANAGER") {
+      staffField = "staff.operationsManager";
+      populatePath = "staff.operationsManager";
+    } else {
+      return res.status(403).json({
+        success: false,
+        message: "You are not authorized to view assigned stations"
+      });
+    }
+
+    const stations = await Station.find({
+      isActive: true,
+      [staffField]: userId
+    })
+      .select(
+        "stationCode name image address location operatingHours staff isActive"
+      )
+      .populate("staff.operators", "name email")
+      .populate("staff.technicians", "name email")
+      .sort({ createdAt: -1 })
+      .lean();
+
+    const stationIds = stations.map((station) => station._id);
+
+    const chargers = await Charger.find({
+      stationId: { $in: stationIds },
+      isActive: true
+    })
+      .select("chargerCode connectorType powerKW status stationId")
+      .lean();
+
+    const result = stations.map((station) => ({
+      ...station,
+      chargers: chargers.filter(
+        (charger) =>
+          charger.stationId.toString() === station._id.toString()
+      )
+    }));
+
+    return res.status(200).json({
+      success: true,
+      count: result.length,
+      stations: result
+    });
+
+  } catch (error) {
+    console.error("Get assigned stations error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Failed to fetch assigned stations"
+    });
+  }
+};
 // Get station by ID (Public)
 const getStationById = async (req, res) => {
   try {
@@ -204,7 +316,6 @@ const getStationById = async (req, res) => {
     });
   }
 };
-
 
 // Update station details (Admin only)
 const updateStation = async (req, res) => {
@@ -378,32 +489,63 @@ const updateStation = async (req, res) => {
       const User = require("../models/User");
 
       // Validate operator assignments
-      if (operators !== undefined) {
-        const uniqueOperators = [...new Set(operators.map(String))];
+      // Validate operator assignments
+if (operators !== undefined) {
+  // Validate ObjectId format
+  const invalidIds = operators.some(
+    (operatorId) =>
+      !/^[0-9a-fA-F]{24}$/.test(String(operatorId))
+  );
 
-        if (uniqueOperators.length !== operators.length) {
-          return res.status(400).json({
-            success: false,
-            message: "Duplicate operator IDs are not allowed"
-          });
-        }
+  if (invalidIds) {
+    return res.status(400).json({
+      success: false,
+      message: "One or more operator IDs are invalid"
+    });
+  }
 
-        const validOperators = await User.countDocuments({
-          _id: { $in: operators },
-          role: "STATION_OPERATOR",
-          accountStatus: "APPROVED",
-          isActive: true
-        });
+  // Prevent duplicate operators in the same station
+  const uniqueOperators = [...new Set(operators.map(String))];
 
-        if (validOperators !== operators.length) {
-          return res.status(400).json({
-            success: false,
-            message: "One or more operators are invalid or not approved"
-          });
-        }
+  if (uniqueOperators.length !== operators.length) {
+    return res.status(400).json({
+      success: false,
+      message: "Duplicate operator IDs are not allowed"
+    });
+  }
 
-        station.staff.operators = operators;
-      }
+  // Verify operators are approved and active
+  const validOperators = await User.countDocuments({
+    _id: { $in: operators },
+    role: "STATION_OPERATOR",
+    accountStatus: "APPROVED",
+    isActive: true
+  });
+
+  if (validOperators !== operators.length) {
+    return res.status(400).json({
+      success: false,
+      message: "One or more operators are invalid or not approved"
+    });
+  }
+
+  // IMPORTANT: Check whether an operator belongs to another station
+  const alreadyAssignedStation = await Station.findOne({
+    _id: { $ne: id },
+    isActive: true,
+    "staff.operators": { $in: operators }
+  }).select("name stationCode");
+
+  if (alreadyAssignedStation) {
+    return res.status(409).json({
+      success: false,
+      message: `One or more selected operators are already assigned to another station (${alreadyAssignedStation.stationCode} - ${alreadyAssignedStation.name})`
+    });
+  }
+
+  // Assign operators to this station
+  station.staff.operators = operators;
+}
 
       // Validate technician assignments
       if (technicians !== undefined) {
@@ -459,6 +601,11 @@ const updateStation = async (req, res) => {
 
     await station.save();
 
+    emitEvent(req, "station:updated", {
+      stationId: station._id,
+      staffUpdated: staff !== undefined,
+    });
+
     return res.status(200).json({
       success: true,
       message: "Station updated successfully",
@@ -488,7 +635,6 @@ const updateStation = async (req, res) => {
     });
   }
 };
-
 
 // Deactivate station (Admin only)
 const deleteStation = async (req, res) => {
@@ -555,6 +701,10 @@ const deleteStation = async (req, res) => {
       { $set: { isActive: false } }
     );
 
+    emitEvent(req, "station:deactivated", {
+      stationId: station._id,
+    });
+
     return res.status(200).json({
       success: true,
       message: "Station deactivated successfully"
@@ -609,9 +759,7 @@ const getStationLocations = async (req, res) => {
 };
 
 // Search active stations by city or state (Public)
-
 // Search active stations by current location or city/state
-
 const searchStations = async (req, res) => {
   try {
     const {
@@ -878,811 +1026,5 @@ const searchStations = async (req, res) => {
   }
 };
 
-// const searchStations = async (req, res) => {
-//   try {
-//     const {
-//       latitude,
-//       longitude,
-//       radius = 10,
-//       connectorType,
-//       availableOnly = "false"
-//     } = req.query;
 
-//     // Validate coordinates
-//     if (latitude === undefined || longitude === undefined) {
-//       return res.status(400).json({
-//         success: false,
-//         message: "Latitude and longitude are required"
-//       });
-//     }
-
-//     const lat = Number(latitude);
-//     const lng = Number(longitude);
-//     const searchRadius = Number(radius);
-
-//     if (
-//       !Number.isFinite(lat) ||
-//       !Number.isFinite(lng) ||
-//       lat < -90 ||
-//       lat > 90 ||
-//       lng < -180 ||
-//       lng > 180
-//     ) {
-//       return res.status(400).json({
-//         success: false,
-//         message: "Invalid latitude or longitude"
-//       });
-//     }
-
-//     if (
-//       !Number.isFinite(searchRadius) ||
-//       searchRadius <= 0 ||
-//       searchRadius > 100
-//     ) {
-//       return res.status(400).json({
-//         success: false,
-//         message: "Radius must be between 0 and 100 km"
-//       });
-//     }
-
-//     // Validate connector type
-//     const allowedConnectors = [
-//       "CCS2",
-//       "TYPE2",
-//       "CHADEMO",
-//       "GB_T"
-//     ];
-
-//     if (
-//       connectorType &&
-//       !allowedConnectors.includes(connectorType)
-//     ) {
-//       return res.status(400).json({
-//         success: false,
-//         message: "Invalid connector type"
-//       });
-//     }
-
-//     // Validate availability filter
-//     if (!["true", "false"].includes(availableOnly)) {
-//       return res.status(400).json({
-//         success: false,
-//         message: "availableOnly must be true or false"
-//       });
-//     }
-
-//     // Build charger filters
-//     const chargerFilters = [
-//       { isActive: true }
-//     ];
-
-//     if (connectorType) {
-//       chargerFilters.push({
-//         connectorType
-//       });
-//     }
-
-//     if (availableOnly === "true") {
-//       chargerFilters.push({
-//         status: "AVAILABLE"
-//       });
-//     }
-
-//     // Search nearby stations and their matching chargers
-//     const stations = await Station.aggregate([
-//       {
-//         $geoNear: {
-//           near: {
-//             type: "Point",
-//             coordinates: [lng, lat]
-//           },
-//           distanceField: "distanceMeters",
-//           maxDistance: searchRadius * 1000,
-//           spherical: true,
-//           query: {
-//             isActive: true
-//           }
-//         }
-//       },
-
-//       {
-//         $lookup: {
-//           from: Charger.collection.name,
-//           let: { stationId: "$_id" },
-//           pipeline: [
-//             {
-//               $match: {
-//                 $expr: {
-//                   $eq: ["$stationId", "$$stationId"]
-//                 },
-//                 $and: chargerFilters
-//               }
-//             }
-//           ],
-//           as: "chargers"
-//         }
-//       },
-
-//       // Only stations having matching chargers
-//       {
-//         $match: {
-//           "chargers.0": { $exists: true }
-//         }
-//       },
-
-//       {
-//         $addFields: {
-//           distanceKm: {
-//             $round: [
-//               { $divide: ["$distanceMeters", 1000] },
-//               2
-//             ]
-//           }
-//         }
-//       },
-
-//       {
-//         $project: {
-//           stationCode: 1,
-//           name: 1,
-//           address: 1,
-//           location: 1,
-//           operatingHours: 1,
-//           distanceKm: 1,
-//           chargers: {
-//             _id: 1,
-//             chargerCode: 1,
-//             connectorType: 1,
-//             powerKW: 1,
-//             status: 1
-//           }
-//         }
-//       }
-//     ]);
-
-//     return res.status(200).json({
-//       success: true,
-//       count: stations.length,
-//       searchRadius: `${searchRadius} km`,
-//       stations
-//     });
-
-//   } catch (error) {
-//     console.error("Search stations error:", error);
-
-//     return res.status(500).json({
-//       success: false,
-//       message: "Failed to search nearby stations"
-//     });
-//   }
-// };
-
-
-
-module.exports = {createStation,getAllStations,getStationById,updateStation,deleteStation,searchStations,getStationLocations};
-
-
-// const Station = require("../models/Station");
-// const Charger = require("../models/Charger");
-// const Booking = require("../models/Booking");
-// const ChargingSession = require("../models/ChargingSession");
-
-// // Create a station (Admin only)
-// const createStation = async (req, res) => {
-//   try {
-//     const {stationCode,name,address,latitude,longitude,operatingHours} = req.body;
-
-//     // Required field validation
-//     if (!stationCode || !name || !address || latitude === undefined || longitude === undefined ) {
-//       return res.status(400).json({
-//         success: false,
-//         message: "Station code, name, address and coordinates are required"
-//       });
-//     }
-
-//     if (typeof stationCode !== "string" || typeof name !== "string" || typeof address !== "object" || Array.isArray(address)) {
-//       return res.status(400).json({
-//         success: false,
-//         message: "Invalid station details"
-//       });
-//     }
-
-//     const { street, city, state, postalCode, country } = address;
-
-//     if (!street || !city || !state || !postalCode || !country) {
-//       return res.status(400).json({
-//         success: false,
-//         message: "Complete station address is required"
-//       });
-//     }
-
-//     // Validate coordinates
-//     if (
-//       typeof latitude !== "number" ||
-//       typeof longitude !== "number" ||
-//       !Number.isFinite(latitude) ||
-//       !Number.isFinite(longitude) ||
-//       latitude < -90 ||
-//       latitude > 90 ||
-//       longitude < -180 ||
-//       longitude > 180
-//     ) {
-//       return res.status(400).json({
-//         success: false,
-//         message: "Invalid latitude or longitude"
-//       });
-//     }
-
-//     // Validate station name
-//     if (
-//       name.trim().length < 3 ||
-//       name.trim().length > 100
-//     ) {
-//       return res.status(400).json({
-//         success: false,
-//         message: "Station name must be between 3 and 100 characters"
-//       });
-//     }
-
-//     const normalizedCode = stationCode.trim().toUpperCase();
-
-//     // Check duplicate station code
-//     const existingStation = await Station.findOne({
-//       stationCode: normalizedCode
-//     });
-
-//     if (existingStation) {
-//       return res.status(409).json({
-//         success: false,
-//         message: "Station code already exists"
-//       });
-//     }
-
-//     // Create station
-//     const station = await Station.create({
-//       stationCode: normalizedCode,
-//       name: name.trim(),
-//       address: {
-//         street: street.trim(),
-//         city: city.trim(),
-//         state: state.trim(),
-//         postalCode: postalCode.trim(),
-//         country: country.trim()
-//       },
-//       location: {
-//         type: "Point",
-//         coordinates: [longitude, latitude]
-//       },
-//       operatorId: req.user.userId,
-//       operatingHours,
-//       isActive: true
-//     });
-
-//     return res.status(201).json({
-//       success: true,
-//       message: "Station created successfully",
-//       station
-//     });
-
-//   } catch (error) {
-//     if (error.code === 11000) {
-//       return res.status(409).json({
-//         success: false,
-//         message: "Station code already exists"
-//       });
-//     }
-
-//     if (error.name === "ValidationError") {
-//       return res.status(400).json({
-//         success: false,
-//         message: error.message
-//       });
-//     }
-
-//     return res.status(500).json({
-//       success: false,
-//       message: "Failed to create station",
-//       error: error.message
-//     });
-//   }
-// };
-
-
-// // Get all active stations (Public)
-// const getAllStations = async (req, res) => {
-//   try {
-//     const stations = await Station.find({
-//       isActive: true
-//     }).sort({ createdAt: -1 });
-
-//     return res.status(200).json({
-//       success: true,
-//       count: stations.length,
-//       stations
-//     });
-
-//   } catch (error) {
-//     return res.status(500).json({
-//       success: false,
-//       message: "Failed to fetch stations",
-//       error: error.message
-//     });
-//   }
-// };
-
-
-// // Get station by ID (Public)
-// const getStationById = async (req, res) => {
-//   try {
-//     const { id } = req.params;
-
-//     if (!/^[0-9a-fA-F]{24}$/.test(id)) {
-//       return res.status(400).json({
-//         success: false,
-//         message: "Invalid station ID"
-//       });
-//     }
-
-//     const station = await Station.findOne({
-//       _id: id,
-//       isActive: true
-//     });
-
-//     if (!station) {
-//       return res.status(404).json({
-//         success: false,
-//         message: "Station not found"
-//       });
-//     }
-
-//     return res.status(200).json({
-//       success: true,
-//       station
-//     });
-
-//   } catch (error) {
-//     return res.status(500).json({
-//       success: false,
-//       message: "Failed to fetch station",
-//       error: error.message
-//     });
-//   }
-// };
-
-
-// // Update station (Admin only)
-// const updateStation = async (req, res) => {
-//   try {
-//     const { id } = req.params;
-//     const {
-//       stationCode,
-//       name,
-//       address,
-//       latitude,
-//       longitude,
-//       operatingHours
-//     } = req.body;
-
-//     if (!/^[0-9a-fA-F]{24}$/.test(id)) {
-//       return res.status(400).json({
-//         success: false,
-//         message: "Invalid station ID"
-//       });
-//     }
-
-//     const station = await Station.findById(id);
-
-//     if (!station) {
-//       return res.status(404).json({
-//         success: false,
-//         message: "Station not found"
-//       });
-//     }
-
-//     // Validate station code
-//     if (stationCode !== undefined) {
-//       if (
-//         typeof stationCode !== "string" ||
-//         stationCode.trim().length < 2 ||
-//         stationCode.trim().length > 30
-//       ) {
-//         return res.status(400).json({
-//           success: false,
-//           message: "Invalid station code"
-//         });
-//       }
-
-//       const normalizedCode = stationCode.trim().toUpperCase();
-
-//       const duplicate = await Station.findOne({
-//         stationCode: normalizedCode,
-//         _id: { $ne: id }
-//       });
-
-//       if (duplicate) {
-//         return res.status(409).json({
-//           success: false,
-//           message: "Station code already exists"
-//         });
-//       }
-
-//       station.stationCode = normalizedCode;
-//     }
-
-//     // Validate station name
-//     if (name !== undefined) {
-//       if (
-//         typeof name !== "string" ||
-//         name.trim().length < 3 ||
-//         name.trim().length > 100
-//       ) {
-//         return res.status(400).json({
-//           success: false,
-//           message: "Station name must be between 3 and 100 characters"
-//         });
-//       }
-
-//       station.name = name.trim();
-//     }
-
-//     // Validate address
-//     if (address !== undefined) {
-//       if (
-//         typeof address !== "object" ||
-//         address === null ||
-//         Array.isArray(address)
-//       ) {
-//         return res.status(400).json({
-//           success: false,
-//           message: "Address must be a valid object"
-//         });
-//       }
-
-//       const fields = ["street", "city", "state", "postalCode", "country"];
-
-//       for (const field of fields) {
-//         if (
-//           typeof address[field] !== "string" ||
-//           !address[field].trim()
-//         ) {
-//           return res.status(400).json({
-//             success: false,
-//             message: `Valid ${field} is required in address`
-//           });
-//         }
-//       }
-
-//       station.address = {
-//         street: address.street.trim(),
-//         city: address.city.trim(),
-//         state: address.state.trim(),
-//         postalCode: address.postalCode.trim(),
-//         country: address.country.trim()
-//       };
-//     }
-
-//     // Update coordinates only when both are provided
-//     if (latitude !== undefined || longitude !== undefined) {
-//       if (latitude === undefined || longitude === undefined) {
-//         return res.status(400).json({
-//           success: false,
-//           message: "Both latitude and longitude must be provided"
-//         });
-//       }
-
-//       if (
-//         typeof latitude !== "number" ||
-//         typeof longitude !== "number" ||
-//         !Number.isFinite(latitude) ||
-//         !Number.isFinite(longitude) ||
-//         latitude < -90 ||
-//         latitude > 90 ||
-//         longitude < -180 ||
-//         longitude > 180
-//       ) {
-//         return res.status(400).json({
-//           success: false,
-//           message: "Invalid latitude or longitude"
-//         });
-//       }
-
-//       station.location = {
-//         type: "Point",
-//         coordinates: [longitude, latitude]
-//       };
-//     }
-
-//     // Update operating hours
-//     if (operatingHours !== undefined) {
-//       station.operatingHours = operatingHours;
-//     }
-
-//     await station.save();
-
-//     return res.status(200).json({
-//       success: true,
-//       message: "Station updated successfully",
-//       station
-//     });
-
-//   } catch (error) {
-//     if (error.code === 11000) {
-//       return res.status(409).json({
-//         success: false,
-//         message: "Station code already exists"
-//       });
-//     }
-
-//     if (error.name === "ValidationError") {
-//       return res.status(400).json({
-//         success: false,
-//         message: error.message
-//       });
-//     }
-
-//     return res.status(500).json({
-//       success: false,
-//       message: "Failed to update station",
-//       error: error.message
-//     });
-//   }
-// };
-
-
-// // Deactivate station (Admin only)
-// const deleteStation = async (req, res) => {
-//   try {
-//     const { id } = req.params;
-
-//     if (!/^[0-9a-fA-F]{24}$/.test(id)) {
-//       return res.status(400).json({
-//         success: false,
-//         message: "Invalid station ID"
-//       });
-//     }
-
-//     const station = await Station.findById(id);
-
-//     if (!station) {
-//       return res.status(404).json({
-//         success: false,
-//         message: "Station not found"
-//       });
-//     }
-
-//     if (!station.isActive) {
-//       return res.status(400).json({
-//         success: false,
-//         message: "Station is already inactive"
-//       });
-//     }
-
-//     // Prevent deactivation while a charging session is active
-//     const activeSession = await ChargingSession.findOne({
-//       stationId: id,
-//       status: "ACTIVE"
-//     });
-
-//     if (activeSession) {
-//       return res.status(409).json({
-//         success: false,
-//         message: "Station cannot be deactivated while charging sessions are active"
-//       });
-//     }
-
-//     // Prevent deactivation when upcoming bookings exist
-//     const upcomingBooking = await Booking.findOne({
-//       stationId: id,
-//       status: { $in: ["CONFIRMED", "CHECKED_IN"] },
-//       endAt: { $gt: new Date() }
-//     });
-
-//     if (upcomingBooking) {
-//       return res.status(409).json({
-//         success: false,
-//         message: "Station has upcoming or ongoing bookings"
-//       });
-//     }
-
-//     // Deactivate station
-//     station.isActive = false;
-//     await station.save();
-
-//     // Deactivate its chargers
-//     await Charger.updateMany(
-//       { stationId: id },
-//       { isActive: false, status: "INACTIVE" }
-//     );
-
-//     return res.status(200).json({
-//       success: true,
-//       message: "Station deactivated successfully"
-//     });
-
-//   } catch (error) {
-//     return res.status(500).json({
-//       success: false,
-//       message: "Failed to deactivate station",
-//       error: error.message
-//     });
-//   }
-// };
-
-
-// // Search stations by city/state
-// const searchStations = async (req, res) => {
-//   try {
-//     const { city, state } = req.query;
-
-//     if (!city && !state) {
-//       return res.status(400).json({
-//         success: false,
-//         message: "Provide city or state to search"
-//       });
-//     }
-
-//     const filter = {
-//       isActive: true
-//     };
-
-//     if (city) {
-//       if (typeof city !== "string" || !city.trim()) {
-//         return res.status(400).json({
-//           success: false,
-//           message: "Invalid city"
-//         });
-//       }
-
-//       filter["address.city"] = {
-//         $regex: city.trim(),
-//         $options: "i"
-//       };
-//     }
-
-//     if (state) {
-//       if (typeof state !== "string" || !state.trim()) {
-//         return res.status(400).json({
-//           success: false,
-//           message: "Invalid state"
-//         });
-//       }
-
-//       filter["address.state"] = {
-//         $regex: state.trim(),
-//         $options: "i"
-//       };
-//     }
-
-//     const stations = await Station.find(filter).sort({
-//       createdAt: -1
-//     });
-
-//     return res.status(200).json({
-//       success: true,
-//       count: stations.length,
-//       stations
-//     });
-
-//   } catch (error) {
-//     return res.status(500).json({
-//       success: false,
-//       message: "Failed to search stations",
-//       error: error.message
-//     });
-//   }
-// };
-
-
-// const approveStation = async (req, res) => {
-//   try {
-//     const { id } = req.params;
-
-//     const station = await Station.findById(id);
-
-//     if (!station) {
-//       return res.status(404).json({
-//         success: false,
-//         message: "Station not found",
-//       });
-//     }
-
-//     if (station.approvalStatus !== "PENDING") {
-//       return res.status(400).json({
-//         success: false,
-//         message: "Only pending stations can be approved",
-//       });
-//     }
-
-//     station.approvalStatus = "APPROVED";
-//     station.approvedBy = req.user.userId;
-//     station.approvedAt = new Date();
-//     station.rejectionReason = null;
-
-//     await station.save();
-
-//     return res.status(200).json({
-//       success: true,
-//       message: "Station approved successfully",
-//       station,
-//     });
-//   } catch (error) {
-//     console.error("Approve station error:", error.message);
-
-//     return res.status(500).json({
-//       success: false,
-//       message: "Failed to approve station",
-//     });
-//   }
-// };
-
-// const rejectStation = async (req, res) => {
-//   try {
-//     const { id } = req.params;
-//     const { rejectionReason } = req.body;
-
-//     if (!rejectionReason || !rejectionReason.trim()) {
-//       return res.status(400).json({
-//         success: false,
-//         message: "Rejection reason is required",
-//       });
-//     }
-
-//     const station = await Station.findById(id);
-
-//     if (!station) {
-//       return res.status(404).json({
-//         success: false,
-//         message: "Station not found",
-//       });
-//     }
-
-//     if (station.approvalStatus !== "PENDING") {
-//       return res.status(400).json({
-//         success: false,
-//         message: "Only pending stations can be rejected",
-//       });
-//     }
-
-//     station.approvalStatus = "REJECTED";
-//     station.approvedBy = null;
-//     station.approvedAt = null;
-//     station.rejectionReason = rejectionReason.trim();
-
-//     await station.save();
-
-//     return res.status(200).json({
-//       success: true,
-//       message: "Station rejected successfully",
-//       station,
-//     });
-//   } catch (error) {
-//     console.error("Reject station error:", error.message);
-
-//     return res.status(500).json({
-//       success: false,
-//       message: "Failed to reject station",
-//     });
-//   }
-// };
-
-
-// const getPendingStations = async (req, res) => {
-//   try {
-//     const stations = await Station.find({
-//       approvalStatus: "PENDING",
-//     }).populate("operatorId", "name email phone");
-
-//     return res.status(200).json({
-//       success: true,
-//       count: stations.length,
-//       stations,
-//     });
-//   } catch (error) {
-//     return res.status(500).json({
-//       success: false,
-//       message: "Failed to fetch pending stations",
-//     });
-//   }
-// };
-
-// module.exports = {createStation,getAllStations,getStationById,updateStation,deleteStation,searchStations,approveStation,rejectStation,getPendingStations};
+module.exports = {createStation,getAllStations,getMyAssignedStations,getStationById,updateStation,deleteStation,searchStations,getStationLocations};

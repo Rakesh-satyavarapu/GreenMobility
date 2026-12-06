@@ -18,13 +18,19 @@ const chargingSessionSchema = new mongoose.Schema(
     userId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",
-      required: true,
+      default: null,
     },
 
     vehicleId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Vehicle",
-      required: true,
+      default: null,
+    },
+
+    guestCustomerId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "GuestCustomer",
+      default: null,
     },
 
     chargerId: {
@@ -110,6 +116,29 @@ const chargingSessionSchema = new mongoose.Schema(
 // Indexes
 chargingSessionSchema.index({ userId: 1, startedAt: -1 });
 chargingSessionSchema.index({ chargerId: 1, status: 1 });
+// One active session per charger
+chargingSessionSchema.index(
+  { chargerId: 1 },
+  {
+    unique: true,
+    partialFilterExpression: {
+      status: "ACTIVE",
+    },
+  }
+);
+
+// One active session per vehicle
+chargingSessionSchema.index(
+  { vehicleId: 1 },
+  {
+    unique: true,
+    partialFilterExpression: {
+      status: "ACTIVE",
+      vehicleId: { $type: "objectId" },
+    },
+  }
+);
+
 chargingSessionSchema.index({ stationId: 1, status: 1, startedAt: -1 });
 chargingSessionSchema.index({ bookingId: 1 });
 chargingSessionSchema.index({ invoiceId: 1 });

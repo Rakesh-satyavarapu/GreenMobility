@@ -196,6 +196,7 @@ function DepositPayment({ booking, onVerified }) {
 
       <button
         type="button"
+        className="btn btn-success px-4 py-2"
         onClick={handlePayment}
         disabled={loading}
       >

@@ -3,10 +3,10 @@ const Station = require("../models/Station");
 const Booking = require("../models/Booking");
 const ChargingSession = require("../models/ChargingSession");
 const ChargerStatusHistory = require("../models/ChargerStatusHistory");
+const emitEvent = require("../sockets/socketEvents");
 
 const allowedConnectors = ["CCS2","TYPE2","CHADEMO","GB_T"];
 const allowedManualStatuses = ["AVAILABLE","FAULTY","UNDER_MAINTENANCE"];
-
 
 // Create charger (Admin only)
 const createCharger = async (req, res) => {
@@ -98,6 +98,12 @@ const createCharger = async (req, res) => {
       newStatus: "AVAILABLE",
       changedBy: req.user.userId,
       reason: "Charger created"
+    });
+
+    emitEvent(req, "charger:created", {
+      chargerId: charger._id,
+      stationId: charger.stationId,
+      status: charger.status,
     });
 
     return res.status(201).json({
@@ -365,6 +371,11 @@ const updateCharger = async (req, res) => {
 
     await charger.save();
 
+    emitEvent(req, "charger:updated", {
+      chargerId: charger._id,
+      stationId: charger.stationId,
+    });
+
     return res.status(200).json({
       success: true,
       message: "Charger updated successfully",
@@ -393,7 +404,6 @@ const updateCharger = async (req, res) => {
     });
   }
 };
-
 
 // Update charger status (Admin only)
 const updateChargerStatus = async (req, res) => {
@@ -489,22 +499,6 @@ if (status === "FAULTY" || status === "UNDER_MAINTENANCE") {
   }
 }
 
-    // Do not make charger available if an upcoming booking exists
-    // if (status === "AVAILABLE") {
-    //   const upcomingBooking = await Booking.findOne({
-    //     chargerId: id,
-    //     status: { $in: ["CONFIRMED", "CHECKED_IN"] },
-    //     endAt: { $gt: new Date() }
-    //   });
-
-    //   if (upcomingBooking) {
-    //     return res.status(409).json({
-    //       success: false,
-    //       message: "Charger has an upcoming or ongoing booking"
-    //     });
-    //   }
-    // }
-
   // Prevent making charger available if a booking is currently active
     if (status === "AVAILABLE") {
       const now = new Date();
@@ -540,6 +534,13 @@ if (status === "FAULTY" || status === "UNDER_MAINTENANCE") {
       reason: reason?.trim() || `Status updated by ${req.user.role.toLowerCase()}`
     });
 
+    emitEvent(req, "charger:statusUpdated", {
+      chargerId: charger._id,
+      stationId: charger.stationId,
+      previousStatus,
+      newStatus: status,
+    });
+
     return res.status(200).json({
       success: true,
       message: "Charger status updated successfully",
@@ -554,7 +555,6 @@ if (status === "FAULTY" || status === "UNDER_MAINTENANCE") {
     });
   }
 };
-
 
 // Deactivate charger (Admin only)
 const deleteCharger = async (req, res) => {
@@ -619,6 +619,11 @@ const deleteCharger = async (req, res) => {
       newStatus: "INACTIVE",
       changedBy: req.user.userId,
       reason: "Charger deactivated by admin"
+    });
+
+    emitEvent(req, "charger:deactivated", {
+      chargerId: charger._id,
+      stationId: charger.stationId,
     });
 
     return res.status(200).json({

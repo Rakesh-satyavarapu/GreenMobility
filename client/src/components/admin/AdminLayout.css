@@ -1,0 +1,289 @@
+
+.admin-layout {
+  display: flex;
+  min-height: 100vh;
+  background: #f5f7fb;
+  color: #172033;
+}
+
+/* Sidebar */
+
+.admin-sidebar {
+  width: 255px;
+  height: 100vh;
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 1050;
+  display: flex;
+  flex-direction: column;
+  background: #101a2e;
+  color: #ffffff;
+  transition: transform 0.25s ease;
+}
+
+.sidebar-brand {
+  height: 76px;
+  padding: 0 20px;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.09);
+  font-size: 17px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.brand-icon {
+  width: 37px;
+  height: 37px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  background: #059669;
+  color: #ffffff;
+}
+
+.sidebar-navigation {
+  flex: 1;
+  padding: 22px 13px;
+  overflow-y: auto;
+}
+
+.sidebar-link {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  padding: 12px 14px;
+  margin-bottom: 5px;
+  border-radius: 9px;
+
+  color: #c2ccda;
+  text-decoration: none !important;
+  font-size: 14px;
+  font-weight: 500;
+
+  transition: background 0.2s ease, color 0.2s ease;
+}
+
+.sidebar-link:hover {
+  background: rgba(255, 255, 255, 0.07);
+  color: #ffffff;
+  text-decoration: none !important;
+}
+
+.sidebar-link.active {
+  background: rgba(5, 150, 105, 0.19);
+  color: #34d399;
+  font-weight: 600;
+  text-decoration: none !important;
+}
+
+.sidebar-link:focus,
+.sidebar-link:visited {
+  text-decoration: none !important;
+}
+
+.sidebar-footer {
+  min-height: 76px;
+  padding: 15px 18px;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  border-top: 1px solid rgba(255, 255, 255, 0.09);
+}
+
+.admin-avatar {
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: #1f3b54;
+  color: #ffffff;
+  font-weight: 700;
+}
+
+.admin-name {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.admin-role {
+  margin-top: 3px;
+  color: #9aa9bd;
+  font-size: 12px;
+}
+
+.sidebar-close {
+  display: none;
+  margin-left: auto;
+  border: 0;
+  background: transparent;
+  color: #ffffff;
+}
+
+/* Main area */
+
+.admin-main {
+  width: calc(100% - 255px);
+  min-width: 0;
+  margin-left: 255px;
+}
+
+.admin-navbar {
+  height: 76px;
+  padding: 0 30px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: #ffffff;
+  border-bottom: 1px solid #e5eaf1;
+}
+
+.navbar-left {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.navbar-left h5 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 650;
+  color: #172033;
+}
+
+.navbar-left p {
+  margin: 4px 0 0;
+  color: #8994a7;
+  font-size: 12px;
+}
+
+.logout-button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 13px;
+  border: 1px solid #e1e6ee;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #475569;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.logout-button:hover {
+  background: #fff5f5;
+  border-color: #fecaca;
+  color: #dc2626;
+}
+
+.mobile-menu-button {
+  display: none;
+  border: 0;
+  background: transparent;
+  color: #334155;
+}
+
+.admin-content {
+  min-width: 0;
+  padding: 26px 30px;
+}
+
+/* Mobile overlay */
+
+.sidebar-overlay {
+  display: none;
+}
+
+/* Tablet and mobile */
+
+@media (max-width: 991px) {
+  .admin-sidebar {
+    transform: translateX(-100%);
+  }
+
+  .admin-sidebar.sidebar-open {
+    transform: translateX(0);
+  }
+
+  .admin-main {
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .mobile-menu-button {
+    display: grid;
+    place-items: center;
+  }
+
+  .sidebar-close {
+    display: block;
+  }
+
+  .sidebar-overlay {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 1040;
+    background: rgba(15, 23, 42, 0.48);
+  }
+
+  .admin-navbar {
+    padding: 0 20px;
+  }
+
+  .admin-content {
+    padding: 22px 20px;
+  }
+}
+
+@media (max-width: 576px) {
+  .admin-navbar {
+    height: 66px;
+    padding: 0 14px;
+  }
+
+  .navbar-left h5 {
+    font-size: 15px;
+  }
+
+  .navbar-left p {
+    font-size: 11px;
+  }
+
+  .logout-button {
+    padding: 8px;
+  }
+
+  .logout-button span {
+    display: none;
+  }
+
+  .admin-content {
+    padding: 16px 12px;
+  }
+}
+
+.admin-layout {
+  display: flex;
+  height: 100vh;
+  overflow: hidden;
+}
+
+.admin-main {
+  flex: 1;
+  min-width: 0;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.admin-content {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+}

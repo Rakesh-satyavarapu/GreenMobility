@@ -66,10 +66,12 @@ function InvoiceDetails() {
   const station = invoice.stationId;
 
   return (
-    <div className="container py-4">
-      <div className="d-flex justify-content-between align-items-center mb-4">
+    <div className="container-fluid py-3 px-3 px-md-4">
+
+      {/* Heading */}
+      <div className="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
         <div>
-          <h2 className="fw-bold">Invoice Details</h2>
+          <h2 className="fw-bold mb-1">Invoice Details</h2>
           <p className="text-muted mb-0">
             Complete charging bill information
           </p>
@@ -84,38 +86,55 @@ function InvoiceDetails() {
         </button>
       </div>
 
-      <div className="card border-0 shadow-sm">
-        <div className="card-body p-4">
-          <div className="d-flex justify-content-between flex-wrap gap-3">
+      {/* Invoice Card */}
+      <div
+        className="card border-0 shadow-sm"
+        style={{ borderRadius: "12px" }}
+      >
+        <div className="card-body p-3 p-md-4">
+
+          {/* Invoice Header */}
+          <div className="d-flex justify-content-between flex-wrap gap-2">
             <div>
-              <h4 className="fw-bold">Green Mobility Charge Hub</h4>
+              <h4 className="fw-bold mb-1">
+                Green Mobility Charge Hub
+              </h4>
+
               <p className="text-muted mb-1">
                 Charging Invoice
               </p>
+
               <strong>{invoice.invoiceNumber}</strong>
             </div>
 
             <div className="text-md-end">
-              <span className={`badge ${
-                invoice.status === "PAID"
-                  ? "bg-success"
-                  : invoice.status === "VOID"
-                  ? "bg-danger"
-                  : "bg-warning text-dark"
-              }`}>
+              <span
+                className={`badge ${
+                  invoice.status === "PAID"
+                    ? "bg-success"
+                    : invoice.status === "VOID"
+                    ? "bg-danger"
+                    : "bg-warning text-dark"
+                }`}
+              >
                 {invoice.status}
               </span>
+
               <p className="text-muted mt-2 mb-0">
                 Issued: {new Date(invoice.issuedAt).toLocaleString()}
               </p>
             </div>
           </div>
 
-          <hr />
+          <hr className="my-3" />
 
-          <h6 className="fw-bold">Charging Information</h6>
+          {/* Charging Information */}
+          <h6 className="fw-bold mb-2">
+            Charging Information
+          </h6>
 
-          <div className="row g-3 mb-4">
+          <div className="row g-2 mb-3">
+
             <div className="col-md-6">
               <small className="text-muted">Station</small>
               <p className="fw-semibold mb-0">
@@ -145,58 +164,71 @@ function InvoiceDetails() {
                   : "N/A"}
               </p>
             </div>
+
           </div>
 
-          <h6 className="fw-bold">Bill Breakdown</h6>
+          <hr className="my-3" />
+
+          {/* Bill Breakdown */}
+          <h6 className="fw-bold mb-2">
+            Bill Breakdown
+          </h6>
 
           <div className="table-responsive">
-            <table className="table">
+            <table className="table table-sm mb-2">
               <tbody>
                 <tr>
-                  <td>Energy Charge</td>
-                  <td className="text-end">
+                  <td className="py-2">Energy Charge</td>
+                  <td className="text-end py-2">
                     {formatRupees(invoice.energyChargePaise)}
                   </td>
                 </tr>
+
                 <tr>
-                  <td>Idle Fee</td>
-                  <td className="text-end">
+                  <td className="py-2">Idle Fee</td>
+                  <td className="text-end py-2">
                     {formatRupees(invoice.idleFeePaise)}
                   </td>
                 </tr>
+
                 <tr>
-                  <td>Platform Fee</td>
-                  <td className="text-end">
+                  <td className="py-2">Platform Fee</td>
+                  <td className="text-end py-2">
                     {formatRupees(invoice.platformFeePaise)}
                   </td>
                 </tr>
+
                 <tr>
-                  <td>Tax</td>
-                  <td className="text-end">
+                  <td className="py-2">Tax</td>
+                  <td className="text-end py-2">
                     {formatRupees(invoice.taxPaise)}
                   </td>
                 </tr>
+
                 <tr className="fw-bold">
-                  <td>Total Bill</td>
-                  <td className="text-end">
+                  <td className="py-2">Total Bill</td>
+                  <td className="text-end py-2">
                     {formatRupees(invoice.totalAmountPaise)}
                   </td>
                 </tr>
+
                 <tr className="text-success">
-                  <td>Security Deposit Applied</td>
-                  <td className="text-end">
+                  <td className="py-2">Security Deposit Applied</td>
+                  <td className="text-end py-2">
                     - {formatRupees(invoice.securityDepositAppliedPaise)}
                   </td>
                 </tr>
+
                 <tr className="text-success">
-                  <td>Additional Payments</td>
-                  <td className="text-end">
+                  <td className="py-2">Additional Payments</td>
+                  <td className="text-end py-2">
                     - {formatRupees(invoice.amountPaidPaise)}
                   </td>
                 </tr>
+
                 <tr className="fw-bold fs-5">
-                  <td>Balance Due</td>
-                  <td className="text-end text-danger">
+                  <td className="py-2">Balance Due</td>
+                  <td className="text-end text-danger py-2">
                     {formatRupees(invoice.amountDuePaise)}
                   </td>
                 </tr>
@@ -204,23 +236,26 @@ function InvoiceDetails() {
             </table>
           </div>
 
+          {/* Deposit Refund */}
           {invoice.depositRefundPaise > 0 && (
-            <div className="alert alert-info">
+            <div className="alert alert-info py-2 px-3 mb-2">
               Deposit refund:
               <strong className="ms-2">
                 {formatRupees(invoice.depositRefundPaise)}
               </strong>
+
               <div className="small mt-1">
                 Refund status: {invoice.depositRefundStatus}
               </div>
             </div>
           )}
 
+          {/* Pay Balance */}
           {invoice.amountDuePaise > 0 &&
             invoice.status !== "VOID" && (
-              <div className="text-end mt-4">
+              <div className="text-end mt-3">
                 <button
-                  className="btn btn-success"
+                  className="btn btn-success px-4 py-2"
                   onClick={() =>
                     navigate(`/user/invoices/${invoice._id}/pay`)
                   }
@@ -230,6 +265,7 @@ function InvoiceDetails() {
                 </button>
               </div>
             )}
+
         </div>
       </div>
     </div>

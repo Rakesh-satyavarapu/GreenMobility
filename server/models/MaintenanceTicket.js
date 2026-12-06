@@ -69,6 +69,18 @@ const maintenanceTicketSchema = new mongoose.Schema(
 maintenanceTicketSchema.index({ chargerId: 1, status: 1 });
 maintenanceTicketSchema.index({ assignedTechnician: 1, status: 1 });
 
+maintenanceTicketSchema.index(
+  { chargerId: 1 },
+  {
+    unique: true,
+    partialFilterExpression: {
+      status: {
+        $in: ["OPEN", "IN_PROGRESS", "RESOLVED"],
+      },
+    },
+  }
+);
+
 module.exports = mongoose.model(
   "MaintenanceTicket",
   maintenanceTicketSchema

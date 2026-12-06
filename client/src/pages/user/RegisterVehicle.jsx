@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import api from "../../utils/api";
+import "./css/VehiclePages.css";
 
 function RegisterVehicle() {
   const navigate = useNavigate();
@@ -36,10 +37,14 @@ function RegisterVehicle() {
 
     const batteryCapacity = Number(formData.batteryCapacityKWh);
 
-    if (!Number.isFinite(batteryCapacity) ||
-        batteryCapacity <= 0 ||
-        batteryCapacity > 500) {
-      setError("Battery capacity must be greater than 0 and at most 500 kWh.");
+    if (
+      !Number.isFinite(batteryCapacity) ||
+      batteryCapacity <= 0 ||
+      batteryCapacity > 500
+    ) {
+      setError(
+        "Battery capacity must be greater than 0 and at most 500 kWh."
+      );
       return;
     }
 
@@ -57,7 +62,9 @@ function RegisterVehicle() {
         vehicleData
       );
 
-      setSuccess(response.data.message || "Vehicle registered successfully!");
+      setSuccess(
+        response.data.message || "Vehicle registered successfully!"
+      );
 
       setFormData({
         vehicleName: "",
@@ -78,161 +85,181 @@ function RegisterVehicle() {
   };
 
   return (
-    <div className="container py-4">
-      <div className="row justify-content-center">
-        <div className="col-lg-8 col-xl-7">
+    <div className="vehicle-page">
+      <div className="vehicle-form-card">
 
-          <div className="d-flex align-items-center mb-4">
-            <button
-              className="btn btn-outline-secondary me-3"
-              onClick={() => navigate("/user/vehicles")}
-            >
-              <i className="bi bi-arrow-left"></i>
-            </button>
+        {/* Page heading */}
+        <div className="vehicle-form-header">
+          <button
+            type="button"
+            className="btn btn-outline-secondary vehicle-back-btn"
+            onClick={() => navigate("/user/vehicles")}
+            title="Back to My Vehicles"
+          >
+            <i className="bi bi-arrow-left"></i>
+          </button>
 
-            <div>
-              <h3 className="fw-bold mb-1">Register Your Vehicle</h3>
-              <p className="text-muted mb-0">
-                Add your EV to manage charging bookings.
-              </p>
-            </div>
+          <div>
+            <h4 className="fw-bold mb-1">Register Your Vehicle</h4>
+            <p className="vehicle-subtitle mb-0">
+              Add your EV to manage charging bookings.
+            </p>
           </div>
+        </div>
 
-          <div className="card border-0 shadow-sm">
-            <div className="card-body p-4">
+        {/* Registration form */}
+        <div className="vehicle-card">
+          <div className="vehicle-card-body">
 
-              {error && (
-                <div className="alert alert-danger">{error}</div>
-              )}
+            {error && (
+              <div className="alert alert-danger vehicle-alert py-2">
+                <i className="bi bi-exclamation-circle me-2"></i>
+                {error}
+              </div>
+            )}
 
-              {success && (
-                <div className="alert alert-success">
-                  {success}
-                  <div className="mt-2">
-                    <button
-                      className="btn btn-success btn-sm"
-                      onClick={() => navigate("/user/vehicles")}
-                    >
-                      View My Vehicles
-                    </button>
-                  </div>
-                </div>
-              )}
+            {success && (
+              <div className="alert alert-success vehicle-alert py-2">
+                <i className="bi bi-check-circle me-2"></i>
+                {success}
 
-              <form onSubmit={handleSubmit}>
-                <div className="row">
-
-                  <div className="col-md-6 mb-3">
-                    <label className="form-label">Vehicle Name</label>
-                    <input
-                      type="text"
-                      name="vehicleName"
-                      className="form-control"
-                      placeholder="e.g. My Electric Car"
-                      value={formData.vehicleName}
-                      onChange={handleChange}
-                      required
-                    />
-                  </div>
-
-                  <div className="col-md-6 mb-3">
-                    <label className="form-label">Registration Number</label>
-                    <input
-                      type="text"
-                      name="registrationNumber"
-                      className="form-control"
-                      placeholder="e.g. TS09AB1234"
-                      value={formData.registrationNumber}
-                      onChange={handleChange}
-                      required
-                    />
-                  </div>
-
-                  <div className="col-md-6 mb-3">
-                    <label className="form-label">Manufacturer</label>
-                    <input
-                      type="text"
-                      name="manufacturer"
-                      className="form-control"
-                      placeholder="e.g. Tata"
-                      value={formData.manufacturer}
-                      onChange={handleChange}
-                      required
-                    />
-                  </div>
-
-                  <div className="col-md-6 mb-3">
-                    <label className="form-label">Model</label>
-                    <input
-                      type="text"
-                      name="model"
-                      className="form-control"
-                      placeholder="e.g. Nexon EV"
-                      value={formData.model}
-                      onChange={handleChange}
-                      required
-                    />
-                  </div>
-
-                  <div className="col-md-6 mb-3">
-                    <label className="form-label">
-                      Battery Capacity (kWh)
-                    </label>
-                    <input
-                      type="number"
-                      name="batteryCapacityKWh"
-                      className="form-control"
-                      placeholder="e.g. 40.5"
-                      min="0.1"
-                      max="500"
-                      step="0.1"
-                      value={formData.batteryCapacityKWh}
-                      onChange={handleChange}
-                      required
-                    />
-                  </div>
-
-                  <div className="col-md-6 mb-3">
-                    <label className="form-label">Connector Type</label>
-                    <select
-                      name="connectorType"
-                      className="form-select"
-                      value={formData.connectorType}
-                      onChange={handleChange}
-                      required
-                    >
-                      <option value="">Select connector</option>
-                      <option value="CCS2">CCS2</option>
-                      <option value="TYPE2">Type 2</option>
-                      <option value="CHADEMO">CHAdeMO</option>
-                      <option value="GB_T">GB/T</option>
-                    </select>
-                  </div>
-
-                </div>
-
-                <div className="d-flex justify-content-end gap-2 mt-3">
+                <div className="mt-2">
                   <button
                     type="button"
-                    className="btn btn-light"
+                    className="btn btn-success btn-sm"
                     onClick={() => navigate("/user/vehicles")}
                   >
-                    Cancel
-                  </button>
-
-                  <button
-                    type="submit"
-                    className="btn btn-success px-4"
-                    disabled={loading}
-                  >
-                    {loading ? "Registering..." : "Register Vehicle"}
+                    <i className="bi bi-car-front me-1"></i>
+                    View My Vehicles
                   </button>
                 </div>
-              </form>
+              </div>
+            )}
 
-            </div>
+            <form onSubmit={handleSubmit}>
+              <div className="row g-3">
+
+                <div className="col-md-6">
+                  <label className="form-label">Vehicle Name</label>
+                  <input
+                    type="text"
+                    name="vehicleName"
+                    className="form-control"
+                    placeholder="e.g. My Electric Car"
+                    value={formData.vehicleName}
+                    onChange={handleChange}
+                    required
+                  />
+                </div>
+
+                <div className="col-md-6">
+                  <label className="form-label">Registration Number</label>
+                  <input
+                    type="text"
+                    name="registrationNumber"
+                    className="form-control"
+                    placeholder="e.g. TS09AB1234"
+                    value={formData.registrationNumber}
+                    onChange={handleChange}
+                    required
+                  />
+                </div>
+
+                <div className="col-md-6">
+                  <label className="form-label">Manufacturer</label>
+                  <input
+                    type="text"
+                    name="manufacturer"
+                    className="form-control"
+                    placeholder="e.g. Tata"
+                    value={formData.manufacturer}
+                    onChange={handleChange}
+                    required
+                  />
+                </div>
+
+                <div className="col-md-6">
+                  <label className="form-label">Model</label>
+                  <input
+                    type="text"
+                    name="model"
+                    className="form-control"
+                    placeholder="e.g. Nexon EV"
+                    value={formData.model}
+                    onChange={handleChange}
+                    required
+                  />
+                </div>
+
+                <div className="col-md-6">
+                  <label className="form-label">
+                    Battery Capacity (kWh)
+                  </label>
+                  <input
+                    type="number"
+                    name="batteryCapacityKWh"
+                    className="form-control"
+                    placeholder="e.g. 40.5"
+                    min="0.1"
+                    max="500"
+                    step="0.1"
+                    value={formData.batteryCapacityKWh}
+                    onChange={handleChange}
+                    required
+                  />
+                </div>
+
+                <div className="col-md-6">
+                  <label className="form-label">Connector Type</label>
+                  <select
+                    name="connectorType"
+                    className="form-select"
+                    value={formData.connectorType}
+                    onChange={handleChange}
+                    required
+                  >
+                    <option value="">Select connector</option>
+                    <option value="CCS2">CCS2</option>
+                    <option value="TYPE2">Type 2</option>
+                    <option value="CHADEMO">CHAdeMO</option>
+                    <option value="GB_T">GB/T</option>
+                  </select>
+                </div>
+
+              </div>
+
+              {/* Buttons */}
+              <div className="vehicle-form-footer">
+                <button
+                  type="button"
+                  className="btn btn-outline-secondary btn-sm px-3"
+                  onClick={() => navigate("/user/vehicles")}
+                >
+                  <i className="bi bi-x-circle me-1"></i>
+                  Cancel
+                </button>
+
+                <button
+                  type="submit"
+                  className="btn btn-success px-4 py-2"
+                  disabled={loading}
+                >
+                  {loading ? (
+                    <>
+                      <span className="spinner-border spinner-border-sm me-2"></span>
+                      Registering...
+                    </>
+                  ) : (
+                    <>
+                      Register Vehicle
+                      <i className="bi bi-arrow-right ms-2"></i>
+                    </>
+                  )}
+                </button>
+              </div>
+            </form>
+
           </div>
-
         </div>
       </div>
     </div>

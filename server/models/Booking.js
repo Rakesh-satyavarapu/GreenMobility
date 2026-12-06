@@ -108,7 +108,7 @@ const bookingSchema = new mongoose.Schema(
 
     cancellationFeePaise: {
       type: Number,
-      default: 0,
+      default: 2000,
       min: 0,
     },
 

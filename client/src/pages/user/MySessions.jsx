@@ -1,4 +1,3 @@
-
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import api from "../../utils/api";
@@ -171,18 +170,21 @@ function MySessions() {
   );
 
   // Session card.
-  const renderSessionCard = (session) => (
+const renderSessionCard = (session) => {
+  const isActive = session.status === "ACTIVE";
+
+  return (
     <div
       className="card border-0 shadow-sm mb-3"
       key={session._id}
     >
-      <div className="card-body p-4">
+      <div className={`card-body ${isActive ? "p-4" : "p-3"}`}>
 
         {/* Session heading */}
-        <div className="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-3">
+        <div className={`d-flex justify-content-between align-items-start flex-wrap gap-2 ${isActive ? "mb-3" : "mb-2"}`}>
 
           <div>
-            <h5 className="fw-bold mb-1">
+            <h5 className={`fw-bold mb-1 ${!isActive ? "fs-6" : ""}`}>
               <i className="bi bi-ev-station-fill text-success me-2"></i>
               {session.stationId?.name || "Charging Station"}
             </h5>
@@ -200,9 +202,9 @@ function MySessions() {
 
         </div>
 
-        <hr />
+        <hr className={isActive ? "" : "my-2"} />
 
-        <div className="row g-3">
+        <div className={`row ${isActive ? "g-3" : "g-2"}`}>
 
           {/* Vehicle */}
           <div className="col-md-6">
@@ -276,10 +278,10 @@ function MySessions() {
 
         </div>
 
-        <hr />
+        <hr className={isActive ? "" : "my-2"} />
 
         {/* Station address */}
-        <div className="mb-3">
+        <div className={isActive ? "mb-3" : "mb-2"}>
           <small className="text-muted">
             <i className="bi bi-geo-alt-fill me-2"></i>
             Station Location
@@ -297,7 +299,7 @@ function MySessions() {
         </div>
 
         {/* Session dates */}
-        <div className="row g-3">
+        <div className={`row ${isActive ? "g-3" : "g-2"}`}>
 
           <div className="col-md-6">
             <small className="text-muted">Started At</small>
@@ -328,7 +330,7 @@ function MySessions() {
 
         {/* Booking reference */}
         {session.bookingId && (
-          <div className="mt-3">
+          <div className={isActive ? "mt-3" : "mt-2"}>
             <small className="text-muted">
               Booking Reference:{" "}
             </small>
@@ -340,7 +342,7 @@ function MySessions() {
         )}
 
         {/* Stop Charging Button - Only for ACTIVE sessions */}
-        {session.status === "ACTIVE" && (
+        {isActive && (
           <div className="mt-4 pt-3 border-top">
             <button
               type="button"
@@ -360,6 +362,7 @@ function MySessions() {
       </div>
     </div>
   );
+};
 
   if (loading) {
     return (

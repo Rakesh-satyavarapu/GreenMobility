@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import api from "../../utils/api";
+import "./css/VehiclePages.css";
 
 function MyVehicles() {
   const navigate = useNavigate();
@@ -34,6 +35,11 @@ function MyVehicles() {
   useEffect(() => {
     fetchVehicles();
   }, []);
+
+  // Edit vehicle
+  const handleEdit = (vehicleId) => {
+    navigate(`/user/vehicles/edit/${vehicleId}`);
+  };
 
   // Delete vehicle
   const handleDelete = async (vehicleId) => {
@@ -72,62 +78,67 @@ function MyVehicles() {
   };
 
   return (
-    <div className="container-fluid py-4 px-3 px-md-4">
+    <div className="vehicle-page">
 
       {/* Page heading */}
       <div className="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3 mb-4">
         <div>
-          <h2 className="fw-bold">My Vehicles</h2>
-          <p className="text-muted mb-0">
+          <h4 className="fw-bold mb-1">My Vehicles</h4>
+          <p className="vehicle-subtitle mb-0">
             View and manage your registered electric vehicles.
           </p>
         </div>
 
         <button
-          className="btn btn-success"
+          className="btn btn-success px-4 py-2"
           onClick={() => navigate("/user/vehicles/register")}
         >
-          <i className="bi bi-plus-circle me-2"></i>
           Register Vehicle
+          <i className="bi bi-arrow-right ms-2"></i>
         </button>
       </div>
 
       {/* Messages */}
       {error && (
-        <div className="alert alert-danger">
+        <div className="alert alert-danger vehicle-alert py-2">
+          <i className="bi bi-exclamation-circle me-2"></i>
           {error}
         </div>
       )}
 
       {message && (
-        <div className="alert alert-success">
+        <div className="alert alert-success vehicle-alert py-2">
+          <i className="bi bi-check-circle me-2"></i>
           {message}
         </div>
       )}
 
       {/* Loading */}
       {loading ? (
-        <div className="text-center py-5">
-          <div className="spinner-border text-success"></div>
-          <p className="mt-2">Loading vehicles...</p>
+        <div className="text-center py-5 vehicle-loading">
+          <div className="spinner-border spinner-border-sm text-success"></div>
+          <p className="mt-2 mb-0">Loading vehicles...</p>
         </div>
       ) : vehicles.length === 0 ? (
 
         /* Empty state */
-        <div className="card border-0 shadow-sm text-center p-5">
-          <i className="bi bi-car-front display-1 text-secondary"></i>
+        <div className="vehicle-card text-center p-4 p-md-5">
+          <i className="bi bi-car-front vehicle-empty-icon"></i>
 
-          <h4 className="mt-3">No Vehicles Registered</h4>
+          <h5 className="fw-bold mt-3 mb-2">
+            No Vehicles Registered
+          </h5>
 
-          <p className="text-muted">
+          <p className="vehicle-subtitle mb-3">
             Register your electric vehicle to start booking
             charging slots.
           </p>
 
           <button
-            className="btn btn-success mx-auto"
+           className="btn btn-success mx-auto px-4 py-2"
             onClick={() => navigate("/user/vehicles/register")}
           >
+            <i className="bi bi-plus-circle me-2"></i>
             Register Your First Vehicle
           </button>
         </div>
@@ -135,74 +146,98 @@ function MyVehicles() {
       ) : (
 
         /* Vehicle cards */
-        <div className="row g-4">
+        <div className="row g-3">
           {vehicles.map((vehicle) => (
-            <div className="col-12 col-md-6 col-xl-4" key={vehicle._id}>
-              <div className="card h-100 shadow-sm border-0">
+            <div
+              className="col-12 col-md-6 col-xl-4"
+              key={vehicle._id}
+            >
+              <div className="vehicle-card h-100">
 
-                <div className="card-body p-4">
+                <div className="vehicle-card-body">
 
-                  <div className="d-flex justify-content-between align-items-start mb-3">
-                    <div>
-                      <i className="bi bi-car-front-fill fs-1 text-success"></i>
+                  <div className="d-flex justify-content-between align-items-center mb-3">
+                    <div className="vehicle-icon">
+                      <i className="bi bi-car-front-fill"></i>
                     </div>
 
-                    <span className="badge bg-success">
+                    <span className="vehicle-badge">
+                      <i className="bi bi-check-circle-fill me-1"></i>
                       Registered
                     </span>
                   </div>
 
-                  <h5 className="fw-bold">
+                  <h6 className="fw-bold mb-1">
                     {vehicle.vehicleName}
-                  </h5>
+                  </h6>
 
-                  <p className="text-muted mb-3">
+                  <p className="vehicle-subtitle mb-3">
                     {vehicle.manufacturer} {vehicle.model}
                   </p>
 
-                  <hr />
+                  <hr className="vehicle-divider my-3" />
 
-                  <div className="mb-2">
-                    <small className="text-muted">
+                  <div className="mb-3">
+                    <span className="vehicle-label">
                       Registration Number
-                    </small>
-                    <div className="fw-semibold">
+                    </span>
+                    <div className="vehicle-value">
                       {vehicle.registrationNumber}
                     </div>
                   </div>
 
-                  <div className="mb-2">
-                    <small className="text-muted">
+                  <div className="mb-3">
+                    <span className="vehicle-label">
                       Battery Capacity
-                    </small>
-                    <div className="fw-semibold">
+                    </span>
+                    <div className="vehicle-value">
                       {vehicle.batteryCapacityKWh} kWh
                     </div>
                   </div>
 
                   <div className="mb-3">
-                    <small className="text-muted">
+                    <span className="vehicle-label">
                       Connector Type
-                    </small>
-                    <div className="fw-semibold">
+                    </span>
+                    <div className="vehicle-value">
                       {vehicle.connectorType}
                     </div>
                   </div>
 
-                  <button
-                    className="btn btn-outline-danger w-100"
-                    onClick={() => handleDelete(vehicle._id)}
-                    disabled={deletingId === vehicle._id}
-                  >
-                    {deletingId === vehicle._id ? (
-                      "Deleting..."
-                    ) : (
-                      <>
-                        <i className="bi bi-trash me-2"></i>
-                        Delete Vehicle
-                      </>
-                    )}
-                  </button>
+                  <hr className="vehicle-divider my-3" />
+
+                  {/* Edit and Delete buttons */}
+                  <div className="d-flex gap-2 justify-content-end">
+                    <button
+                      className="btn btn-outline-primary btn-sm vehicle-action-btn"
+                      onClick={() => handleEdit(vehicle._id)}
+                      title="Edit Vehicle"
+                      aria-label="Edit Vehicle"
+                    >
+                      <i className="bi bi-pencil-square me-1"></i>
+                      Edit
+                    </button>
+
+                    <button
+                      className="btn btn-outline-danger btn-sm vehicle-action-btn"
+                      onClick={() => handleDelete(vehicle._id)}
+                      disabled={deletingId === vehicle._id}
+                      title="Delete Vehicle"
+                      aria-label="Delete Vehicle"
+                    >
+                      {deletingId === vehicle._id ? (
+                        <>
+                          <span className="spinner-border spinner-border-sm me-1"></span>
+                          Deleting
+                        </>
+                      ) : (
+                        <>
+                          <i className="bi bi-trash me-1"></i>
+                          Delete
+                        </>
+                      )}
+                    </button>
+                  </div>
 
                 </div>
               </div>

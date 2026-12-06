@@ -25,7 +25,12 @@ const paymentSchema = new mongoose.Schema(
     userId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",
-      required: true,
+      default: null,
+    },
+    guestCustomerId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "GuestCustomer",
+      default: null,
     },
 
     stationId: {
@@ -178,6 +183,7 @@ paymentSchema.index({ parentPaymentId: 1 });
 paymentSchema.index({ razorpayOrderId: 1 });
 paymentSchema.index({ razorpayPaymentId: 1 });
 paymentSchema.index({ razorpayRefundId: 1 });
+paymentSchema.index({ guestCustomerId: 1, createdAt: -1 });
 
 module.exports = mongoose.model("Payment", paymentSchema);
 

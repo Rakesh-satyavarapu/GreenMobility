@@ -292,6 +292,8 @@ const getStationTariffs = async (req, res) => {
 };
 
 // 5. Update Tariff (ADMIN)
+
+// 5. Update Tariff (ADMIN)
 const updateTariff = async (req, res) => {
   try {
     const { id } = req.params;
@@ -303,48 +305,52 @@ const updateTariff = async (req, res) => {
       });
     }
 
-    const tariff = await Tariff.findById(id);
+    const oldTariff = await Tariff.findById(id);
 
-    if (!tariff) {
+    if (!oldTariff) {
       return res.status(404).json({
         success: false,
         message: "Tariff not found"
       });
     }
 
-    // Do not modify a tariff already used by bookings or sessions.
+    if (!oldTariff.isActive) {
+      return res.status(400).json({
+        success: false,
+        message: "Cannot update an inactive tariff"
+      });
+    }
+
     const [bookingExists, sessionExists] = await Promise.all([
       Booking.exists({ tariffId: id }),
       ChargingSession.exists({ tariffId: id })
     ]);
 
-    if (bookingExists || sessionExists) {
-      return res.status(409).json({
-        success: false,
-        message: "This tariff is already referenced by a booking or charging session. Deactivate it and create a new tariff instead."
-      });
-    }
+    const isReferenced = bookingExists || sessionExists;
 
-    const allowedFields = [
-      "name",
-      "normalRatePaisePerKWh",
-      "peakRatePaisePerKWh",
-      "peakHours",
-      "idleFeePaisePerMinute",
-      "idleGracePeriodMinutes",
-      "effectiveFrom",
-      "effectiveUntil"
-    ];
+    // Prepare updated tariff details
+    const updatedData = {
+      name: req.body.name ?? oldTariff.name,
+      normalRatePaisePerKWh:
+        req.body.normalRatePaisePerKWh ?? oldTariff.normalRatePaisePerKWh,
+      peakRatePaisePerKWh:
+        req.body.peakRatePaisePerKWh ?? oldTariff.peakRatePaisePerKWh,
+      peakHours: req.body.peakHours ?? oldTariff.peakHours,
+      idleFeePaisePerMinute:
+        req.body.idleFeePaisePerMinute ?? oldTariff.idleFeePaisePerMinute,
+      idleGracePeriodMinutes:
+        req.body.idleGracePeriodMinutes ?? oldTariff.idleGracePeriodMinutes,
+      effectiveFrom: req.body.effectiveFrom ?? oldTariff.effectiveFrom,
+      effectiveUntil:
+        req.body.effectiveUntil !== undefined
+          ? (req.body.effectiveUntil || null)
+          : oldTariff.effectiveUntil
+    };
 
-    for (const field of allowedFields) {
-      if (req.body[field] !== undefined) {
-        tariff[field] = req.body[field];
-      }
-    }
-
+    // Validate details
     if (
-      typeof tariff.name !== "string" ||
-      !tariff.name.trim()
+      typeof updatedData.name !== "string" ||
+      !updatedData.name.trim()
     ) {
       return res.status(400).json({
         success: false,
@@ -352,17 +358,15 @@ const updateTariff = async (req, res) => {
       });
     }
 
-    tariff.name = tariff.name.trim();
-
     if (
-      !Number.isInteger(tariff.normalRatePaisePerKWh) ||
-      tariff.normalRatePaisePerKWh < 0 ||
-      !Number.isInteger(tariff.peakRatePaisePerKWh) ||
-      tariff.peakRatePaisePerKWh < 0 ||
-      !Number.isInteger(tariff.idleFeePaisePerMinute) ||
-      tariff.idleFeePaisePerMinute < 0 ||
-      !Number.isInteger(tariff.idleGracePeriodMinutes) ||
-      tariff.idleGracePeriodMinutes < 0
+      !Number.isInteger(updatedData.normalRatePaisePerKWh) ||
+      updatedData.normalRatePaisePerKWh < 0 ||
+      !Number.isInteger(updatedData.peakRatePaisePerKWh) ||
+      updatedData.peakRatePaisePerKWh < 0 ||
+      !Number.isInteger(updatedData.idleFeePaisePerMinute) ||
+      updatedData.idleFeePaisePerMinute < 0 ||
+      !Number.isInteger(updatedData.idleGracePeriodMinutes) ||
+      updatedData.idleGracePeriodMinutes < 0
     ) {
       return res.status(400).json({
         success: false,
@@ -370,7 +374,7 @@ const updateTariff = async (req, res) => {
       });
     }
 
-    if (!isValidDate(tariff.effectiveFrom)) {
+    if (!isValidDate(updatedData.effectiveFrom)) {
       return res.status(400).json({
         success: false,
         message: "Invalid effective start date"
@@ -378,9 +382,10 @@ const updateTariff = async (req, res) => {
     }
 
     if (
-      tariff.effectiveUntil &&
-      (!isValidDate(tariff.effectiveUntil) ||
-        new Date(tariff.effectiveUntil) <= new Date(tariff.effectiveFrom))
+      updatedData.effectiveUntil &&
+      (!isValidDate(updatedData.effectiveUntil) ||
+        new Date(updatedData.effectiveUntil) <=
+          new Date(updatedData.effectiveFrom))
     ) {
       return res.status(400).json({
         success: false,
@@ -389,8 +394,8 @@ const updateTariff = async (req, res) => {
     }
 
     if (
-      !Array.isArray(tariff.peakHours) ||
-      tariff.peakHours.some(
+      !Array.isArray(updatedData.peakHours) ||
+      updatedData.peakHours.some(
         (period) =>
           !isValidTime(period.startTime) ||
           !isValidTime(period.endTime) ||
@@ -403,10 +408,11 @@ const updateTariff = async (req, res) => {
       });
     }
 
+    // Check overlapping tariffs
     const overlap = await hasOverlappingTariff(
-      tariff.stationId,
-      tariff.effectiveFrom,
-      tariff.effectiveUntil,
+      oldTariff.stationId,
+      updatedData.effectiveFrom,
+      updatedData.effectiveUntil,
       id
     );
 
@@ -417,13 +423,65 @@ const updateTariff = async (req, res) => {
       });
     }
 
-    await tariff.save();
+    updatedData.name = updatedData.name.trim();
 
-    return res.status(200).json({
-      success: true,
-      message: "Tariff updated successfully",
-      tariff
+    // CASE 1: No booking/session references - update existing tariff
+    if (!isReferenced) {
+      Object.assign(oldTariff, updatedData);
+      await oldTariff.save();
+
+      return res.status(200).json({
+        success: true,
+        message: "Tariff updated successfully",
+        action: "UPDATED",
+        tariff: oldTariff
+      });
+    }
+
+    // CASE 2: Already referenced - preserve old tariff and create new one
+    const station = await Station.findOne({
+      _id: oldTariff.stationId,
+      isActive: true
     });
+
+    if (!station) {
+      return res.status(404).json({
+        success: false,
+        message: "Active station not found"
+      });
+    }
+
+    // For this replacement workflow, start the new tariff immediately.
+    if (new Date(updatedData.effectiveFrom) > new Date()) {
+      return res.status(400).json({
+        success: false,
+        message: "For a referenced tariff, the replacement must start now or earlier"
+      });
+    }
+
+    const newTariff = await Tariff.create({
+      stationId: oldTariff.stationId,
+      ...updatedData,
+      platformFeePaise: oldTariff.platformFeePaise,
+      isActive: true
+    });
+
+    try {
+      oldTariff.isActive = false;
+      await oldTariff.save();
+    } catch (error) {
+      await Tariff.deleteOne({ _id: newTariff._id });
+      throw error;
+    }
+
+    return res.status(201).json({
+      success: true,
+      message: "Old tariff preserved and a new tariff created successfully",
+      action: "REPLACED",
+      tariff: newTariff,
+      previousTariffId: oldTariff._id
+    });
+
   } catch (error) {
     return res.status(500).json({
       success: false,

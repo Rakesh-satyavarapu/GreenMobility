@@ -1,0 +1,232 @@
+
+@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap");
+
+.vehicle-page {
+  min-height: 100%;
+  padding: 24px 28px;
+  background: #F5F7FA;
+  color: #0F172A;
+  font-family: "Inter", sans-serif;
+}
+
+.vehicle-page * {
+  font-family: "Inter", sans-serif;
+}
+
+.vehicle-page h2,
+.vehicle-page h3,
+.vehicle-page h4,
+.vehicle-page h5,
+.vehicle-page h6 {
+  color: #0F172A;
+  letter-spacing: -0.35px;
+}
+
+.vehicle-page .vehicle-subtitle {
+  color: #64748B;
+  font-size: 13px;
+}
+
+.vehicle-page .vehicle-card {
+  background: #FFFFFF;
+  border: 1px solid #E5E7EB;
+  border-radius: 14px;
+  box-shadow: 0 6px 20px rgba(6, 21, 61, 0.045);
+  transition: box-shadow 0.2s ease, transform 0.2s ease;
+}
+
+.vehicle-page .vehicle-card:hover {
+  box-shadow: 0 10px 26px rgba(6, 21, 61, 0.075);
+}
+
+.vehicle-page .vehicle-card-body {
+  padding: 20px;
+}
+
+.vehicle-page .vehicle-label {
+  display: block;
+  margin-bottom: 6px;
+  color: #64748B;
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.vehicle-page .vehicle-value {
+  color: #0F172A;
+  font-size: 13px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.vehicle-page .vehicle-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  background: #E8F7F0;
+  color: #0BA56A;
+  font-size: 21px;
+}
+
+.vehicle-page .vehicle-badge {
+  padding: 6px 10px;
+  border-radius: 20px;
+  background: #E8F7F0;
+  color: #087A50;
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.vehicle-page .form-label {
+  color: #334155;
+  font-size: 12px;
+  font-weight: 600;
+  margin-bottom: 7px;
+}
+
+.vehicle-page .form-control,
+.vehicle-page .form-select {
+  min-height: 42px;
+  border: 1px solid #CBD5E1;
+  border-radius: 9px;
+  background-color: #FFFFFF;
+  color: #0F172A;
+  font-size: 13px;
+  box-shadow: none;
+}
+
+.vehicle-page .form-control::placeholder {
+  color: #94A3B8;
+}
+
+.vehicle-page .form-control:focus,
+.vehicle-page .form-select:focus {
+  border-color: #0BA56A;
+  box-shadow: 0 0 0 3px rgba(11, 165, 106, 0.12);
+}
+
+.vehicle-page .btn {
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  transition: background-color 0.2s ease, border-color 0.2s ease;
+}
+
+.vehicle-page .btn-success {
+  background: #0BA56A;
+  border-color: #0BA56A;
+  color: #FFFFFF;
+}
+
+.vehicle-page .btn-success:hover,
+.vehicle-page .btn-success:focus {
+  background: #08915D;
+  border-color: #08915D;
+  color: #FFFFFF;
+}
+
+.vehicle-page .btn-outline-secondary {
+  color: #475569;
+  border-color: #CBD5E1;
+}
+
+.vehicle-page .btn-outline-secondary:hover {
+  background: #F1F5F9;
+  color: #0F172A;
+  border-color: #94A3B8;
+}
+
+.vehicle-page .btn-outline-primary {
+  color: #0BA56A;
+  border-color: #0BA56A;
+}
+
+.vehicle-page .btn-outline-primary:hover {
+  color: #FFFFFF;
+  background: #0BA56A;
+  border-color: #0BA56A;
+}
+
+.vehicle-page .btn-outline-danger {
+  color: #DC3545;
+  border-color: #F1AEB5;
+}
+
+.vehicle-page .btn-outline-danger:hover {
+  color: #FFFFFF;
+  background: #DC3545;
+  border-color: #DC3545;
+}
+
+.vehicle-page .vehicle-divider {
+  border-color: #E5E7EB;
+  opacity: 1;
+}
+
+.vehicle-page .vehicle-alert {
+  border: 0;
+  border-radius: 9px;
+  font-size: 12px;
+}
+
+.vehicle-page .vehicle-empty-icon {
+  color: #94A3B8;
+  font-size: 48px;
+}
+
+.vehicle-page .vehicle-action-btn {
+  min-width: 72px;
+}
+
+.vehicle-page .vehicle-form-card {
+  max-width: 850px;
+  margin: 0 auto;
+}
+
+.vehicle-page .vehicle-form-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.vehicle-page .vehicle-back-btn {
+  width: 36px;
+  height: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+
+.vehicle-page .vehicle-form-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.vehicle-page .vehicle-loading {
+  color: #64748B;
+  font-size: 13px;
+}
+
+@media (max-width: 767px) {
+  .vehicle-page {
+    padding: 18px 14px;
+  }
+
+  .vehicle-page .vehicle-card-body {
+    padding: 17px;
+  }
+
+  .vehicle-page .vehicle-form-footer {
+    flex-wrap: wrap;
+  }
+
+  .vehicle-page .vehicle-form-footer button {
+    flex: 1;
+  }
+}

@@ -1,0 +1,328 @@
+
+.manager-maintenance-page {
+  width: 100%;
+}
+
+.manager-maintenance-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 15px;
+  margin-bottom: 22px;
+}
+
+.manager-maintenance-header h2 {
+  margin: 0 0 6px;
+  font-size: 23px;
+}
+
+.manager-maintenance-header p {
+  margin: 0;
+  color: #777;
+}
+
+.manager-maintenance-refresh {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 15px;
+  border: 1px solid #ddd;
+  border-radius: 7px;
+  background: white;
+  cursor: pointer;
+}
+
+.manager-maintenance-refresh:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.manager-maintenance-count {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: fit-content;
+  min-width: 220px;
+  margin-bottom: 22px;
+  padding: 17px 20px;
+  border: 1px solid #e5e7eb;
+  border-radius: 10px;
+  background: white;
+}
+
+.manager-maintenance-count > div {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 9px;
+  background: #ede9fe;
+  color: #6d28d9;
+}
+
+.manager-maintenance-count span {
+  color: #777;
+  font-size: 12px;
+}
+
+.manager-maintenance-count h3 {
+  margin: 4px 0 0;
+  font-size: 22px;
+}
+
+.manager-maintenance-filters {
+  display: grid;
+  grid-template-columns: minmax(200px, 2fr) repeat(3, minmax(140px, 1fr));
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.manager-maintenance-search {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 0 12px;
+  border: 1px solid #ddd;
+  border-radius: 7px;
+  background: white;
+  color: #888;
+}
+
+.manager-maintenance-search input {
+  width: 100%;
+  min-width: 0;
+  padding: 11px 0;
+  border: none;
+  outline: none;
+  background: transparent;
+}
+
+.manager-maintenance-filters select {
+  min-width: 0;
+  padding: 11px;
+  border: 1px solid #ddd;
+  border-radius: 7px;
+  background: white;
+  color: #444;
+}
+
+.manager-maintenance-list {
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+}
+
+.manager-maintenance-card {
+  padding: 19px;
+  border: 1px solid #e5e7eb;
+  border-radius: 10px;
+  background: white;
+}
+
+.manager-ticket-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 15px;
+}
+
+.manager-ticket-number {
+  color: #64748b;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.manager-ticket-header h3 {
+  margin: 6px 0 0;
+  font-size: 17px;
+}
+
+.manager-ticket-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.manager-ticket-badge {
+  padding: 5px 9px;
+  border-radius: 20px;
+  font-size: 10px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.manager-ticket-open {
+  background: #dbeafe;
+  color: #1d4ed8;
+}
+
+.manager-ticket-progress {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.manager-ticket-resolved {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.manager-ticket-closed {
+  background: #e5e7eb;
+  color: #374151;
+}
+
+.manager-priority-low {
+  background: #f1f5f9;
+  color: #475569;
+}
+
+.manager-priority-medium {
+  background: #dbeafe;
+  color: #1d4ed8;
+}
+
+.manager-priority-high {
+  background: #ffedd5;
+  color: #c2410c;
+}
+
+.manager-priority-critical {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+.manager-ticket-description {
+  margin: 13px 0;
+  color: #666;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.manager-ticket-details {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  padding-top: 13px;
+  border-top: 1px solid #eee;
+}
+
+.manager-ticket-details > div {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  color: #555;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.manager-ticket-details svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: #64748b;
+}
+
+.manager-ticket-resolution {
+  margin-top: 15px;
+  padding: 12px;
+  border-radius: 7px;
+  background: #f0fdf4;
+  color: #166534;
+  font-size: 12px;
+}
+
+.manager-ticket-resolution p {
+  margin: 6px 0 0;
+  line-height: 1.5;
+}
+
+.manager-maintenance-pagination {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-top: 20px;
+  color: #777;
+  font-size: 12px;
+}
+
+.manager-maintenance-pagination > div {
+  display: flex;
+  gap: 8px;
+}
+
+.manager-maintenance-pagination button {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 8px 12px;
+  border: 1px solid #ddd;
+  border-radius: 6px;
+  background: white;
+  cursor: pointer;
+}
+
+.manager-maintenance-pagination button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.manager-maintenance-empty,
+.manager-maintenance-loading {
+  padding: 45px 20px;
+  text-align: center;
+  color: #777;
+}
+
+.manager-maintenance-empty svg {
+  color: #94a3b8;
+}
+
+.manager-maintenance-error {
+  margin-bottom: 18px;
+  padding: 12px;
+  border-radius: 7px;
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+@media (max-width: 950px) {
+  .manager-maintenance-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .manager-maintenance-search {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 600px) {
+  .manager-maintenance-header {
+    align-items: flex-start;
+  }
+
+  .manager-maintenance-header h2 {
+    font-size: 19px;
+  }
+
+  .manager-maintenance-filters {
+    grid-template-columns: 1fr;
+  }
+
+  .manager-maintenance-search {
+    grid-column: auto;
+  }
+
+  .manager-ticket-header {
+    flex-direction: column;
+  }
+
+  .manager-ticket-details {
+    grid-template-columns: 1fr;
+  }
+
+  .manager-maintenance-pagination {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}

@@ -9,6 +9,8 @@ const {
   verifyRazorpayDepositPayment,
   verifyRazorpayInvoicePayment,
   recordWalkInInvoicePayment,
+  createOperatorWalkInInvoiceOrder,
+  verifyOperatorWalkInInvoicePayment,
   getMyPayments,
   getPaymentById,
   getAllPayments,
@@ -58,8 +60,27 @@ router.post(
   authorizeRoles("STATION_OPERATOR"),
   recordWalkInInvoicePayment
 );
+// Station Operator - Razorpay walk-in invoice payment
+router.post(
+  "/walk-in/invoice/:invoiceId/order",
+  authorizeRoles("STATION_OPERATOR"),
+  createOperatorWalkInInvoiceOrder
+);
+
+router.post(
+  "/walk-in/invoice/:invoiceId/verify",
+  authorizeRoles("STATION_OPERATOR"),
+  verifyOperatorWalkInInvoicePayment
+);
+
 
 // Admin
+router.get(
+  "/admin/all",
+  authorizeRoles("ADMIN"),
+  getAllPayments
+);
+
 router.post(
   "/invoice/:invoiceId/refund",
   authorizeRoles("ADMIN"),
@@ -72,23 +93,11 @@ router.post(
   createCancelledBookingRefund
 );
 
-router.get(
-  "/admin/all",
-  authorizeRoles("ADMIN"),
-  getAllPayments
-);
-
 // Payment details
 router.get(
   "/:id",
   authorizeRoles("EV_OWNER", "ADMIN"),
   getPaymentById
-);
-
-router.post(
-  "/invoice/:invoiceId/refund",
-  authorizeRoles("ADMIN"),
-  createMockDepositRefund
 );
 
 module.exports = router;

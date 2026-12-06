@@ -5,6 +5,7 @@ const router = express.Router();
 const {
   createStation,
   getAllStations,
+  getMyAssignedStations,
   getStationById,
   updateStation,
   deleteStation,
@@ -19,6 +20,7 @@ const { authorizeRoles } = require("../middlewares/roleMiddleware");
 router.get("/", getAllStations);
 router.get("/search", searchStations);
 router.get("/locations", getStationLocations);
+router.get("/my-assigned-stations",isLoggedIn,authorizeRoles("OPERATIONS_MANAGER","MAINTENANCE_TECHNICIAN","STATION_OPERATOR"),getMyAssignedStations);
 router.get("/:id", getStationById);
 
 // Admin-only routes

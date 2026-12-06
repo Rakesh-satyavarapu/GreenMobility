@@ -2,6 +2,10 @@
 const mongoose = require("mongoose");
 const Razorpay = require("razorpay");
 const crypto = require("crypto");
+const {
+  processBookingDepositRefund,
+  processUnusedDepositRefund,
+} = require("../services/refundService");
 
 const Payment = require("../models/Payment");
 const Booking = require("../models/Booking");
@@ -668,14 +672,21 @@ const recordWalkInInvoicePayment = async (req, res) => {
   }
 
   if (!["CASH", "UPI"].includes(paymentMethod)) {
-    throw new Error("INVALID_PAYMENT_METHOD");
+    return res.status(400).json({
+      success: false,
+      message: "Payment method must be CASH or UPI",
+    });
   }
 
   if (
     paymentMethod === "UPI" &&
-    (!externalReference || !externalReference.trim())
+    (typeof externalReference !== "string" ||
+      !externalReference.trim())
   ) {
-    throw new Error("UPI_REFERENCE_REQUIRED");
+    return res.status(400).json({
+      success: false,
+      message: "UPI transaction reference is required",
+    });
   }
 
   const session = await mongoose.startSession();
@@ -694,7 +705,7 @@ const recordWalkInInvoicePayment = async (req, res) => {
 
       if (!chargingSession) throw new Error("SESSION_NOT_FOUND");
 
-      // No advance booking or deposit for walk-in sessions.
+      // Only walk-in sessions can be collected here.
       if (chargingSession.bookingId || invoice.bookingId) {
         throw new Error("WALK_IN_ONLY");
       }
@@ -703,8 +714,11 @@ const recordWalkInInvoicePayment = async (req, res) => {
         throw new Error("SESSION_NOT_COMPLETED");
       }
 
-      if (invoice.status === "VOID") throw new Error("INVOICE_VOID");
+      if (invoice.status === "VOID") {
+        throw new Error("INVOICE_VOID");
+      }
 
+      // Verify the operator is assigned to this station.
       const station = await Station.findOne({
         _id: chargingSession.stationId,
         isActive: true,
@@ -713,22 +727,43 @@ const recordWalkInInvoicePayment = async (req, res) => {
 
       if (!station) throw new Error("OPERATOR_NOT_ASSIGNED");
 
+      // Verify invoice and session customer references match.
+      if (
+        String(invoice.userId || "") !==
+          String(chargingSession.userId || "") ||
+        String(invoice.guestCustomerId || "") !==
+          String(chargingSession.guestCustomerId || "")
+      ) {
+        throw new Error("CUSTOMER_MISMATCH");
+      }
+
       const balance = getInvoiceBalance(invoice);
 
-      if (balance <= 0) throw new Error("NO_AMOUNT_DUE");
+      if (balance <= 0) {
+        throw new Error("NO_AMOUNT_DUE");
+      }
 
-      const duplicate = paymentMethod === "UPI"
-        ? await Payment.findOne({
-            paymentMethod: "UPI",
-            externalReference: externalReference.trim(),
-          }).session(session)
-        : null;
+      const trimmedReference =
+        paymentMethod === "UPI"
+          ? externalReference.trim()
+          : null;
 
-      if (duplicate) throw new Error("PAYMENT_ALREADY_EXISTS");
+      // Prevent reuse of a UPI reference.
+      if (paymentMethod === "UPI") {
+        const duplicate = await Payment.findOne({
+          paymentMethod: "UPI",
+          externalReference: trimmedReference,
+          status: "SUCCESS",
+        }).session(session);
+
+        if (duplicate) {
+          throw new Error("PAYMENT_ALREADY_EXISTS");
+        }
+      }
 
       const transactionReference =
         paymentMethod === "UPI"
-          ? externalReference.trim()
+          ? trimmedReference
           : generateTransactionReference("CASH");
 
       const [payment] = await Payment.create(
@@ -736,14 +771,20 @@ const recordWalkInInvoicePayment = async (req, res) => {
           {
             invoiceId: invoice._id,
             bookingId: null,
-            userId: invoice.userId,
+
+            // Existing customer or guest customer.
+            userId: chargingSession.userId || null,
+            guestCustomerId:
+              chargingSession.guestCustomerId || null,
+
             stationId: chargingSession.stationId,
             amountPaise: balance,
             paymentType: "CHARGING_BILL",
             paymentMethod,
-            externalReference:
-              paymentMethod === "UPI" ? externalReference.trim() : null,
+
+            externalReference: trimmedReference,
             transactionReference,
+
             collectedBy: req.user.userId,
             status: "SUCCESS",
             paidAt: new Date(),
@@ -775,11 +816,456 @@ const recordWalkInInvoicePayment = async (req, res) => {
       invoice: result.invoice,
     });
   } catch (error) {
+    if (error.message === "CUSTOMER_MISMATCH") {
+      return res.status(409).json({
+        success: false,
+        message: "Invoice customer does not match the charging session",
+      });
+    }
+
     return sendError(res, error, "Record walk-in payment");
   } finally {
     await session.endSession();
   }
 };
+
+
+// ----------------------------------------------------
+// OPERATOR: CREATE RAZORPAY ORDER FOR WALK-IN INVOICE
+// ----------------------------------------------------
+
+const createOperatorWalkInInvoiceOrder = async (req, res) => {
+  const { invoiceId } = req.params;
+
+  if (!isValidId(invoiceId)) {
+    return res.status(400).json({
+      success: false,
+      message: "Invalid invoice ID",
+    });
+  }
+
+  try {
+    const invoice = await Invoice.findById(invoiceId);
+
+    if (!invoice) throw new Error("INVOICE_NOT_FOUND");
+    if (invoice.status === "VOID") throw new Error("INVOICE_VOID");
+
+    const chargingSession = await ChargingSession.findById(
+      invoice.sessionId
+    );
+
+    if (!chargingSession) throw new Error("SESSION_NOT_FOUND");
+
+    if (chargingSession.bookingId || invoice.bookingId) {
+      throw new Error("WALK_IN_ONLY");
+    }
+
+    if (chargingSession.status !== "COMPLETED") {
+      throw new Error("SESSION_NOT_COMPLETED");
+    }
+
+    const station = await Station.findOne({
+      _id: chargingSession.stationId,
+      isActive: true,
+      "staff.operators": req.user.userId,
+    });
+
+    if (!station) throw new Error("OPERATOR_NOT_ASSIGNED");
+
+    if (
+      String(invoice.stationId) !== String(chargingSession.stationId) ||
+      String(invoice.userId || "") !==
+        String(chargingSession.userId || "") ||
+      String(invoice.guestCustomerId || "") !==
+        String(chargingSession.guestCustomerId || "")
+    ) {
+      throw new Error("CUSTOMER_MISMATCH");
+    }
+
+    const balance = getInvoiceBalance(invoice);
+
+    if (balance <= 0) throw new Error("NO_AMOUNT_DUE");
+
+    // Reuse a pending Razorpay order for this invoice if possible.
+    let payment = await Payment.findOne({
+      invoiceId: invoice._id,
+      stationId: station._id,
+      paymentType: "CHARGING_BILL",
+      paymentMethod: "RAZORPAY",
+      status: "PENDING",
+      collectedBy: req.user.userId,
+    });
+
+    if (payment?.razorpayOrderId) {
+      if (payment.amountPaise !== balance) {
+        throw new Error("PAYMENT_ALREADY_EXISTS");
+      }
+
+      return res.status(200).json({
+        success: true,
+        message: "Existing Razorpay order retrieved",
+        orderId: payment.razorpayOrderId,
+        amount: payment.amountPaise,
+        currency: "INR",
+        keyId: process.env.RAZORPAY_KEY_ID,
+      });
+    }
+
+    if (payment && payment.amountPaise !== balance) {
+      throw new Error("PAYMENT_ALREADY_EXISTS");
+    }
+
+    if (!payment) {
+      payment = await Payment.create({
+        invoiceId: invoice._id,
+        bookingId: null,
+        userId: chargingSession.userId || null,
+        guestCustomerId: chargingSession.guestCustomerId || null,
+        stationId: station._id,
+        amountPaise: balance,
+        paymentType: "CHARGING_BILL",
+        paymentMethod: "RAZORPAY",
+        status: "PENDING",
+        collectedBy: req.user.userId,
+      });
+    }
+
+    const order = await razorpay.orders.create({
+      amount: payment.amountPaise,
+      currency: "INR",
+      receipt: `INV-${invoice.invoiceNumber}`.slice(0, 40),
+      notes: {
+        invoiceId: invoice._id.toString(),
+        paymentId: payment._id.toString(),
+        stationId: station._id.toString(),
+        collectedBy: req.user.userId.toString(),
+        paymentType: "WALK_IN_CHARGING_BILL",
+      },
+    });
+
+    payment.razorpayOrderId = order.id;
+    await payment.save();
+
+    return res.status(201).json({
+      success: true,
+      message: "Walk-in Razorpay order created",
+      orderId: order.id,
+      amount: order.amount,
+      currency: order.currency,
+      keyId: process.env.RAZORPAY_KEY_ID,
+    });
+  } catch (error) {
+    if (error.message === "CUSTOMER_MISMATCH") {
+      return res.status(409).json({
+        success: false,
+        message: "Invoice does not match the charging session",
+      });
+    }
+
+    return sendError(res, error, "Create operator walk-in invoice order");
+  }
+};
+
+
+// ----------------------------------------------------
+// OPERATOR: VERIFY RAZORPAY WALK-IN INVOICE PAYMENT
+// ----------------------------------------------------
+
+const verifyOperatorWalkInInvoicePayment = async (req, res) => {
+  const { invoiceId } = req.params;
+
+  const {
+    razorpay_order_id,
+    razorpay_payment_id,
+    razorpay_signature,
+  } = req.body;
+
+  if (
+    !isValidId(invoiceId) ||
+    !razorpay_order_id ||
+    !razorpay_payment_id ||
+    !razorpay_signature
+  ) {
+    return res.status(400).json({
+      success: false,
+      message: "Invoice ID and Razorpay payment details are required",
+    });
+  }
+
+  if (
+    !verifyRazorpaySignature(
+      razorpay_order_id,
+      razorpay_payment_id,
+      razorpay_signature
+    )
+  ) {
+    return res.status(400).json({
+      success: false,
+      message: "Invalid Razorpay signature",
+    });
+  }
+
+  const session = await mongoose.startSession();
+
+  try {
+    // Verify payment directly with Razorpay, not just the browser response.
+    const gatewayPayment = await razorpay.payments.fetch(
+      razorpay_payment_id
+    );
+
+    if (
+      gatewayPayment.order_id !== razorpay_order_id ||
+      gatewayPayment.status !== "captured" ||
+      gatewayPayment.currency !== "INR"
+    ) {
+      throw new Error("PAYMENT_NOT_PENDING");
+    }
+
+    let result;
+
+    await session.withTransaction(async () => {
+      const invoice = await Invoice.findById(invoiceId).session(session);
+
+      if (!invoice) throw new Error("INVOICE_NOT_FOUND");
+      if (invoice.status === "VOID") throw new Error("INVOICE_VOID");
+
+      const chargingSession = await ChargingSession.findById(
+        invoice.sessionId
+      ).session(session);
+
+      if (!chargingSession) throw new Error("SESSION_NOT_FOUND");
+
+      if (chargingSession.bookingId || invoice.bookingId) {
+        throw new Error("WALK_IN_ONLY");
+      }
+
+      if (chargingSession.status !== "COMPLETED") {
+        throw new Error("SESSION_NOT_COMPLETED");
+      }
+
+      const station = await Station.findOne({
+        _id: chargingSession.stationId,
+        isActive: true,
+        "staff.operators": req.user.userId,
+      }).session(session);
+
+      if (!station) throw new Error("OPERATOR_NOT_ASSIGNED");
+
+      if (
+        String(invoice.stationId) !== String(chargingSession.stationId) ||
+        String(invoice.userId || "") !==
+          String(chargingSession.userId || "") ||
+        String(invoice.guestCustomerId || "") !==
+          String(chargingSession.guestCustomerId || "")
+      ) {
+        throw new Error("CUSTOMER_MISMATCH");
+      }
+
+      const payment = await Payment.findOne({
+        invoiceId: invoice._id,
+        stationId: station._id,
+        collectedBy: req.user.userId,
+        razorpayOrderId: razorpay_order_id,
+        paymentType: "CHARGING_BILL",
+        paymentMethod: "RAZORPAY",
+      }).session(session);
+
+      if (!payment) throw new Error("PAYMENT_NOT_FOUND");
+
+      // Idempotency: don't add the same successful payment twice.
+      if (
+        payment.status === "SUCCESS" &&
+        payment.razorpayPaymentId === razorpay_payment_id
+      ) {
+        result = { payment, invoice, alreadyPaid: true };
+        return;
+      }
+
+      if (payment.status !== "PENDING") {
+        throw new Error("PAYMENT_NOT_PENDING");
+      }
+
+      if (
+        gatewayPayment.amount !== payment.amountPaise ||
+        payment.amountPaise > getInvoiceBalance(invoice)
+      ) {
+        throw new Error("AMOUNT_MISMATCH");
+      }
+
+      payment.status = "SUCCESS";
+      payment.razorpayPaymentId = razorpay_payment_id;
+      payment.transactionReference = razorpay_payment_id;
+      payment.gatewayMethod = gatewayPayment.method
+        ? gatewayPayment.method.toUpperCase()
+        : null;
+      payment.paidAt = new Date();
+
+      await payment.save({ session });
+
+      invoice.amountPaidPaise += payment.amountPaise;
+      invoice.amountDuePaise = getInvoiceBalance(invoice);
+      invoice.status =
+        invoice.amountDuePaise === 0 ? "PAID" : "UNPAID";
+
+      if (!invoice.chargingPaymentIds.some(
+        (id) => String(id) === String(payment._id)
+      )) {
+        invoice.chargingPaymentIds.push(payment._id);
+      }
+
+      invoice.chargingPaymentId = payment._id;
+
+      await invoice.save({ session });
+
+      result = { payment, invoice, alreadyPaid: false };
+    });
+
+    return res.status(200).json({
+      success: true,
+      message: result.alreadyPaid
+        ? "UPI payment was already verified"
+        : "Walk-in invoice payment verified successfully",
+      payment: result.payment,
+      invoice: result.invoice,
+    });
+  } catch (error) {
+    if (error.message === "CUSTOMER_MISMATCH") {
+      return res.status(409).json({
+        success: false,
+        message: "Invoice does not match the charging session",
+      });
+    }
+
+    return sendError(res, error, "Verify operator walk-in invoice payment");
+  } finally {
+    await session.endSession();
+  }
+};
+
+// const recordWalkInInvoicePayment = async (req, res) => {
+//   const { invoiceId } = req.params;
+//   const { paymentMethod, externalReference } = req.body;
+
+//   if (!isValidId(invoiceId)) {
+//     return res.status(400).json({
+//       success: false,
+//       message: "Invalid invoice ID",
+//     });
+//   }
+
+//   if (!["CASH", "UPI"].includes(paymentMethod)) {
+//     throw new Error("INVALID_PAYMENT_METHOD");
+//   }
+
+//   if (
+//     paymentMethod === "UPI" &&
+//     (!externalReference || !externalReference.trim())
+//   ) {
+//     throw new Error("UPI_REFERENCE_REQUIRED");
+//   }
+
+//   const session = await mongoose.startSession();
+
+//   try {
+//     let result;
+
+//     await session.withTransaction(async () => {
+//       const invoice = await Invoice.findById(invoiceId).session(session);
+
+//       if (!invoice) throw new Error("INVOICE_NOT_FOUND");
+
+//       const chargingSession = await ChargingSession.findById(
+//         invoice.sessionId
+//       ).session(session);
+
+//       if (!chargingSession) throw new Error("SESSION_NOT_FOUND");
+
+//       // No advance booking or deposit for walk-in sessions.
+//       if (chargingSession.bookingId || invoice.bookingId) {
+//         throw new Error("WALK_IN_ONLY");
+//       }
+
+//       if (chargingSession.status !== "COMPLETED") {
+//         throw new Error("SESSION_NOT_COMPLETED");
+//       }
+
+//       if (invoice.status === "VOID") throw new Error("INVOICE_VOID");
+
+//       const station = await Station.findOne({
+//         _id: chargingSession.stationId,
+//         isActive: true,
+//         "staff.operators": req.user.userId,
+//       }).session(session);
+
+//       if (!station) throw new Error("OPERATOR_NOT_ASSIGNED");
+
+//       const balance = getInvoiceBalance(invoice);
+
+//       if (balance <= 0) throw new Error("NO_AMOUNT_DUE");
+
+//       const duplicate = paymentMethod === "UPI"
+//         ? await Payment.findOne({
+//             paymentMethod: "UPI",
+//             externalReference: externalReference.trim(),
+//           }).session(session)
+//         : null;
+
+//       if (duplicate) throw new Error("PAYMENT_ALREADY_EXISTS");
+
+//       const transactionReference =
+//         paymentMethod === "UPI"
+//           ? externalReference.trim()
+//           : generateTransactionReference("CASH");
+
+//       const [payment] = await Payment.create(
+//         [
+//           {
+//             invoiceId: invoice._id,
+//             bookingId: null,
+//             userId: invoice.userId,
+//             stationId: chargingSession.stationId,
+//             amountPaise: balance,
+//             paymentType: "CHARGING_BILL",
+//             paymentMethod,
+//             externalReference:
+//               paymentMethod === "UPI" ? externalReference.trim() : null,
+//             transactionReference,
+//             collectedBy: req.user.userId,
+//             status: "SUCCESS",
+//             paidAt: new Date(),
+//           },
+//         ],
+//         { session }
+//       );
+
+//       invoice.amountPaidPaise += balance;
+//       invoice.amountDuePaise = getInvoiceBalance(invoice);
+//       invoice.status =
+//         invoice.amountDuePaise === 0 ? "PAID" : "UNPAID";
+
+//       if (!invoice.chargingPaymentIds.includes(payment._id)) {
+//         invoice.chargingPaymentIds.push(payment._id);
+//       }
+
+//       invoice.chargingPaymentId = payment._id;
+
+//       await invoice.save({ session });
+
+//       result = { payment, invoice };
+//     });
+
+//     return res.status(201).json({
+//       success: true,
+//       message: "Walk-in payment recorded successfully",
+//       payment: result.payment,
+//       invoice: result.invoice,
+//     });
+//   } catch (error) {
+//     return sendError(res, error, "Record walk-in payment");
+//   } finally {
+//     await session.endSession();
+//   }
+// };
 
 
 // ----------------------------------------------------
@@ -885,6 +1371,7 @@ const confirmMockInvoicePayment = async (req, res) => {
 // Admin only. Refund goes to original deposit payment.
 // ----------------------------------------------------
 
+// 8. ADMIN: CHECK / PROCESS CANCELLED BOOKING REFUND
 const createCancelledBookingRefund = async (req, res) => {
   const { bookingId } = req.params;
 
@@ -896,110 +1383,26 @@ const createCancelledBookingRefund = async (req, res) => {
   }
 
   try {
-    const booking = await Booking.findOne({
-      _id: bookingId,
-      status: "CANCELLED",
+    const result = await processBookingDepositRefund({
+      bookingId,
+      reason: "CANCELLED",
     });
 
-    if (!booking) throw new Error("BOOKING_NOT_FOUND");
-
-    const originalDeposit = await Payment.findOne({
-      _id: booking.depositPaymentId,
-      bookingId: booking._id,
-      userId: booking.userId,
-      paymentType: "SECURITY_DEPOSIT",
-      status: "SUCCESS",
-      paymentMethod: "RAZORPAY",
-    });
-
-    if (!originalDeposit || !originalDeposit.razorpayPaymentId) {
-      throw new Error("ORIGINAL_PAYMENT_NOT_FOUND");
-    }
-
-    const existingRefund = await Payment.findOne({
-      parentPaymentId: originalDeposit._id,
-      paymentType: "REFUND",
-    });
-
-    if (existingRefund) {
-      if (
-        existingRefund.status === "REFUNDED" ||
-        existingRefund.settlementStatus === "COMPLETED"
-      ) {
-        throw new Error("REFUND_ALREADY_COMPLETED");
-      }
-
-      // Do not create a second gateway refund for an existing request.
-      return res.status(200).json({
-        success: true,
-        message: "A refund record already exists. Check its settlement status.",
-        refund: existingRefund,
-      });
-    }
-
-    const refundableAmount =
-      originalDeposit.amountPaise -
-      (booking.cancellationFeePaise || 0);
-
-    if (refundableAmount <= 0) throw new Error("NO_REFUND_DUE");
-
-    const refund = await Payment.create({
-      bookingId: booking._id,
-      parentPaymentId: originalDeposit._id,
-      userId: booking.userId,
-      stationId: originalDeposit.stationId,
-      amountPaise: refundableAmount,
-      paymentType: "REFUND",
-      paymentMethod: "RAZORPAY",
-      status: "PENDING",
-      settlementStatus: "PROCESSING",
-      refundReason: "Cancelled booking deposit refund",
-    });
-
-    // Send refund to the original Razorpay payment.
-    const gatewayRefund = await razorpay.payments.refund(
-      originalDeposit.razorpayPaymentId,
-      {
-        amount: refundableAmount,
-        notes: {
-          refundPaymentId: refund._id.toString(),
-          bookingId: booking._id.toString(),
-          reason: "Cancelled booking deposit refund",
-        },
-      }
-    );
-
-    refund.razorpayRefundId = gatewayRefund.id;
-    refund.refundReference = gatewayRefund.id;
-
-    if (gatewayRefund.status === "processed") {
-      refund.status = "REFUNDED";
-      refund.settlementStatus = "COMPLETED";
-      refund.settledAt = new Date();
-
-      booking.depositRefundPaise = refundableAmount;
-      booking.depositStatus =
-        refundableAmount === originalDeposit.amountPaise
-          ? "REFUNDED"
-          : "PARTIALLY_REFUNDED";
-
-      await booking.save();
-    } else if (gatewayRefund.status === "failed") {
-      refund.status = "FAILED";
-      refund.settlementStatus = "FAILED";
-    }
-
-    await refund.save();
-
-    return res.status(201).json({
-      success: true,
+    return res.status(result.success ? 200 : 409).json({
+      success: result.success,
       message:
-        refund.settlementStatus === "COMPLETED"
-          ? "Refund completed"
-          : "Refund submitted to Razorpay. Settlement is pending.",
-      refund,
+        result.message ||
+        (result.refund
+          ? "Refund status retrieved"
+          : "Unable to process booking refund"),
+      refund: result.refund || null,
+      skipped: result.skipped || false,
+      pendingReconciliation:
+        result.pendingReconciliation || false,
     });
   } catch (error) {
+    console.error("Cancelled booking refund error:", error);
+
     return sendError(res, error, "Cancelled booking refund");
   }
 };
@@ -1155,6 +1558,12 @@ const createCancelledBookingRefund = async (req, res) => {
 // Admin only
 // ----------------------------------------------------
 
+// ----------------------------------------------------
+// CREATE RAZORPAY REFUND FOR UNUSED SESSION DEPOSIT
+// Admin only
+// ----------------------------------------------------
+
+// 9. ADMIN: CHECK / PROCESS UNUSED BOOKING DEPOSIT REFUND
 const createMockDepositRefund = async (req, res) => {
   const { invoiceId } = req.params;
 
@@ -1166,162 +1575,31 @@ const createMockDepositRefund = async (req, res) => {
   }
 
   try {
-    const invoice = await Invoice.findById(invoiceId);
-
-    if (!invoice) throw new Error("INVOICE_NOT_FOUND");
-
-    if (invoice.depositRefundPaise <= 0) {
-      throw new Error("NO_REFUND_DUE");
-    }
-
-    if (invoice.depositRefundStatus === "COMPLETED") {
-      throw new Error("REFUND_ALREADY_COMPLETED");
-    }
-
-    const chargingSession = await ChargingSession.findById(
-      invoice.sessionId
-    );
-
-    if (!chargingSession || !chargingSession.bookingId) {
-      throw new Error("BOOKING_ONLY");
-    }
-
-    const booking = await Booking.findById(
-      chargingSession.bookingId
-    );
-
-    if (!booking) throw new Error("BOOKING_NOT_FOUND");
-
-    const originalDeposit = await Payment.findOne({
-      _id: booking.depositPaymentId,
-      bookingId: booking._id,
-      userId: invoice.userId,
-      paymentType: "SECURITY_DEPOSIT",
-      status: "SUCCESS",
-      paymentMethod: "RAZORPAY",
+    const result = await processUnusedDepositRefund({
+      invoiceId,
     });
 
-    if (!originalDeposit || !originalDeposit.razorpayPaymentId) {
-      throw new Error("ORIGINAL_PAYMENT_NOT_FOUND");
-    }
+    const updatedInvoice = await Invoice.findById(invoiceId);
 
-    // Check whether a refund transaction already exists.
-    let refund = await Payment.findOne({
-      invoiceId: invoice._id,
-      parentPaymentId: originalDeposit._id,
-      userId: invoice.userId,
-      paymentType: "REFUND",
+    return res.status(result.success ? 200 : 409).json({
+      success: result.success,
+      message:
+        result.message ||
+        (result.refund
+          ? "Unused deposit refund status retrieved"
+          : "Unable to process unused deposit refund"),
+      refund: result.refund || null,
+      invoice: updatedInvoice,
+      skipped: result.skipped || false,
+      pendingReconciliation:
+        result.pendingReconciliation || false,
     });
-
-    if (refund) {
-      return res.status(200).json({
-        success: true,
-        message: "Refund transaction already exists. Check its status.",
-        refund,
-      });
-    }
-
-    // Verify the deposit calculation.
-    if (
-      invoice.securityDepositAppliedPaise +
-        invoice.depositRefundPaise !==
-      originalDeposit.amountPaise
-    ) {
-      throw new Error("AMOUNT_MISMATCH");
-    }
-
-    // Link the original deposit to its invoice.
-    invoice.depositPaymentId = originalDeposit._id;
-    originalDeposit.invoiceId = invoice._id;
-
-    await originalDeposit.save();
-
-    // Create a separate refund transaction.
-    refund = await Payment.create({
-      invoiceId: invoice._id,
-      bookingId: booking._id,
-      parentPaymentId: originalDeposit._id,
-      userId: invoice.userId,
-      stationId: invoice.stationId,
-      amountPaise: invoice.depositRefundPaise,
-      paymentType: "REFUND",
-      paymentMethod: "RAZORPAY",
-      status: "PENDING",
-      settlementStatus: "PROCESSING",
-      refundReason: "Unused booking security deposit",
-    });
-
-    // Save the relationship before calling Razorpay.
-    invoice.depositRefundPaymentId = refund._id;
-    invoice.depositRefundStatus = "PROCESSING";
-
-    await invoice.save();
-
-    try {
-      const gatewayRefund = await razorpay.payments.refund(
-        originalDeposit.razorpayPaymentId,
-        {
-          amount: refund.amountPaise,
-          notes: {
-            refundPaymentId: refund._id.toString(),
-            invoiceId: invoice._id.toString(),
-            bookingId: booking._id.toString(),
-            reason: "Unused security deposit",
-          },
-        }
-      );
-
-      refund.razorpayRefundId = gatewayRefund.id;
-      refund.refundReference = gatewayRefund.id;
-
-      if (gatewayRefund.status === "processed") {
-        refund.status = "REFUNDED";
-        refund.settlementStatus = "COMPLETED";
-        refund.settledAt = new Date();
-
-        invoice.depositRefundStatus = "COMPLETED";
-
-        booking.depositRefundPaise = refund.amountPaise;
-        booking.depositStatus =
-          invoice.securityDepositAppliedPaise > 0
-            ? "PARTIALLY_REFUNDED"
-            : "REFUNDED";
-      } else if (gatewayRefund.status === "failed") {
-        refund.status = "FAILED";
-        refund.settlementStatus = "FAILED";
-
-        invoice.depositRefundStatus = "FAILED";
-      } else {
-        refund.status = "PENDING";
-        refund.settlementStatus = "PROCESSING";
-
-        invoice.depositRefundStatus = "PROCESSING";
-      }
-
-      await refund.save();
-      await invoice.save();
-      await booking.save();
-
-      return res.status(201).json({
-        success: true,
-        message: "Refund transaction created",
-        refund,
-        invoice,
-      });
-    } catch (gatewayError) {
-      // Keep the refund transaction visible in My Payments.
-      // Do not automatically retry: the gateway may have
-      // accepted the request even if the response was lost.
-      refund.failureReason = gatewayError.message;
-      await refund.save();
-
-      throw gatewayError;
-    }
   } catch (error) {
+    console.error("Unused deposit refund error:", error);
+
     return sendError(res, error, "Unused deposit refund");
   }
 };
-
 
 // ----------------------------------------------------
 // 10. DEVELOPMENT: CONFIRM MOCK DEPOSIT REFUND
@@ -1628,13 +1906,13 @@ const getPaymentById = async (req, res) => {
         ? payment.parentPaymentId?._id
         : payment._id;
 
-    const refunds = originalPaymentId
-      ? await Payment.find({
-          parentPaymentId: originalPaymentId,
-          userId: req.user.userId,
-          paymentType: "REFUND",
-        }).sort({ createdAt: -1 })
-      : [];
+const refunds = originalPaymentId
+  ? await Payment.find({
+      parentPaymentId: originalPaymentId,
+      userId: payment.userId._id || payment.userId,
+      paymentType: "REFUND",
+    }).sort({ createdAt: -1 })
+  : [];
 
     return res.status(200).json({
       success: true,
@@ -1645,6 +1923,7 @@ const getPaymentById = async (req, res) => {
     return sendError(res, error, "Get payment details");
   }
 };
+
 
 
 module.exports = {
@@ -1661,6 +1940,8 @@ module.exports = {
   verifyRazorpayDepositPayment,
   verifyRazorpayInvoicePayment,
   recordWalkInInvoicePayment,
+  createOperatorWalkInInvoiceOrder,
+  verifyOperatorWalkInInvoicePayment,
 };
 
 

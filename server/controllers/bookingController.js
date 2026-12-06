@@ -1,5 +1,6 @@
 const mongoose = require("mongoose");
 
+const {processBookingDepositRefund} = require("../services/refundService");
 const Payment = require("../models/Payment");
 const Booking = require("../models/Booking");
 const User = require("../models/User");
@@ -8,6 +9,8 @@ const Station = require("../models/Station");
 const Charger = require("../models/Charger");
 const Tariff = require("../models/Tariff");
 const ChargingSession = require("../models/ChargingSession");
+const emitEvent = require("../sockets/socketEvents");
+
 
 const SECURITY_DEPOSIT_PAISE = 20000; // ₹200
 const PAYMENT_HOLD_MINUTES = 10;
@@ -260,6 +263,13 @@ const createBooking = async (req, res) => {
     createdBooking = booking;
     });
 
+    emitEvent(req, "booking:created", {
+        bookingId: createdBooking._id,
+        stationId: createdBooking.stationId,
+        chargerId: createdBooking.chargerId,
+        status: createdBooking.status,
+    });
+
     return res.status(201).json({
         success: true,
         message: "Booking created. Complete security deposit payment within 10 minutes.",
@@ -335,6 +345,7 @@ const getMyBookings = async (req, res) => {
 };
 
 // 3. Get Booking By ID
+
 const getBookingById = async (req, res) => {
   try {
     const { id } = req.params;
@@ -342,19 +353,27 @@ const getBookingById = async (req, res) => {
     if (!isValidId(id)) {
       return res.status(400).json({
         success: false,
-        message: "Invalid booking ID"
+        message: "Invalid booking ID",
       });
     }
 
     const query = { _id: id };
 
-    // EV owners can view only their own bookings.
-    // Admins can view any booking.
-    if (req.user.role !== "ADMIN") {
+    if (req.user.role === "EV_OWNER") {
       query.userId = req.user.userId;
     }
 
+    if (req.user.role === "STATION_OPERATOR") {
+      const assignedStations = await Station.find({
+        isActive: true,
+        "staff.operators": req.user.userId,
+      }).distinct("_id");
+
+      query.stationId = { $in: assignedStations };
+    }
+
     const booking = await Booking.findOne(query)
+      .populate("userId", "name email phone")
       .populate("vehicleId")
       .populate("stationId")
       .populate("chargerId")
@@ -363,21 +382,24 @@ const getBookingById = async (req, res) => {
     if (!booking) {
       return res.status(404).json({
         success: false,
-        message: "Booking not found"
+        message: "Booking not found",
       });
     }
 
     return res.status(200).json({
       success: true,
-      booking
+      booking,
     });
   } catch (error) {
+    console.error("Get booking by ID error:", error);
+
     return res.status(500).json({
       success: false,
-      message: "Unable to fetch booking"
+      message: "Unable to fetch booking",
     });
   }
 };
+
 
 // 4. Reschedule Booking
 const rescheduleBooking = async (req, res) => {
@@ -466,6 +488,14 @@ const rescheduleBooking = async (req, res) => {
       updatedBooking = booking;
     });
 
+    emitEvent(req, "booking:updated", {
+      bookingId: updatedBooking._id,
+      stationId: updatedBooking.stationId,
+      chargerId: updatedBooking.chargerId,
+      status: updatedBooking.status,
+      change: "RESCHEDULED",
+    });
+
     return res.status(200).json({
       success: true,
       message: "Booking rescheduled successfully",
@@ -526,18 +556,104 @@ const cancelBooking = async (req, res) => {
 
     await booking.save();
 
+    // Automatically process the security deposit refund.
+    // Cancellation remains successful even if the gateway has an issue.
+    let refundResult = null;
+
+    try {
+      refundResult = await processBookingDepositRefund({
+        bookingId: booking._id,
+        reason: "CANCELLED"
+      });
+    } catch (refundError) {
+      console.error(
+        `Automatic cancellation refund failed for booking ${booking._id}:`,
+        refundError
+      );
+    }
+
+    emitEvent(req, "booking:updated", {
+      bookingId: booking._id,
+      stationId: booking.stationId,
+      chargerId: booking.chargerId,
+      status: booking.status,
+      change: "CANCELLED",
+    });
+
     return res.status(200).json({
       success: true,
       message: "Booking cancelled successfully",
-      booking
+      booking,
+      refund: refundResult
+        ? {
+            success: refundResult.success,
+            skipped: refundResult.skipped || false,
+            pendingReconciliation:
+              refundResult.pendingReconciliation || false,
+            refund: refundResult.refund || null,
+            message: refundResult.message || null
+          }
+        : {
+            success: false,
+            message: "Booking cancelled. Refund requires further processing."
+          }
     });
   } catch (error) {
+    console.error("Cancel booking error:", error);
+
     return res.status(500).json({
       success: false,
       message: "Unable to cancel booking"
     });
   }
 };
+
+// const cancelBooking = async (req, res) => {
+//   try {
+//     const { id } = req.params;
+
+//     if (!isValidId(id)) {
+//       return res.status(400).json({
+//         success: false,
+//         message: "Invalid booking ID"
+//       });
+//     }
+
+//     const booking = await Booking.findOne({
+//       _id: id,
+//       userId: req.user.userId,
+//       status: "CONFIRMED",
+//       startAt: { $gt: new Date() }
+//     });
+
+//     if (!booking) {
+//       return res.status(404).json({
+//         success: false,
+//         message: "Booking not found or cannot be cancelled"
+//       });
+//     }
+
+//     booking.status = "CANCELLED";
+//     booking.cancelledAt = new Date();
+//     booking.cancellationReason =
+//       typeof req.body.reason === "string"
+//         ? req.body.reason.trim().slice(0, 250)
+//         : "Cancelled by EV owner";
+
+//     await booking.save();
+
+//     return res.status(200).json({
+//       success: true,
+//       message: "Booking cancelled successfully",
+//       booking
+//     });
+//   } catch (error) {
+//     return res.status(500).json({
+//       success: false,
+//       message: "Unable to cancel booking"
+//     });
+//   }
+// };
 
 // 6. Check Charger Availability
 const checkChargerAvailability = async (req, res) => {
@@ -727,6 +843,17 @@ const checkInBooking = async (req, res) => {
       checkedInBooking = booking;
     });
 
+
+    if (!alreadyCheckedIn) {
+      emitEvent(req, "booking:updated", {
+        bookingId: checkedInBooking._id,
+        stationId: checkedInBooking.stationId,
+        chargerId: checkedInBooking.chargerId,
+        status: checkedInBooking.status,
+        change: "CHECKED_IN",
+      });
+    }
+
     return res.status(200).json({
       success: true,
       message: alreadyCheckedIn
@@ -770,4 +897,258 @@ const checkInBooking = async (req, res) => {
   }
 };
 
-module.exports = {createBooking,getMyBookings,getBookingById,checkInBooking,rescheduleBooking,cancelBooking,checkChargerAvailability};
+// 8. Get All Bookings (Admin)
+const getAllBookings = async (req, res) => {
+  try {
+    const { status, search, page = 1, limit = 10 } = req.query;
+
+    const allowedStatuses = [
+      "PENDING_PAYMENT",
+      "CONFIRMED",
+      "CHECKED_IN",
+      "COMPLETED",
+      "CANCELLED",
+      "NO_SHOW",
+    ];
+
+    // Validate status filter
+    if (status && status !== "ALL" && !allowedStatuses.includes(status)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid booking status",
+      });
+    }
+
+    const currentPage = Math.max(1, parseInt(page, 10) || 1);
+    const pageSize = Math.min(
+      100,
+      Math.max(1, parseInt(limit, 10) || 10)
+    );
+
+    const query = {};
+
+    if (status && status !== "ALL") {
+      query.status = status;
+    }
+
+    // Search by booking reference
+    if (search && search.trim()) {
+      const escapedSearch = search.trim().replace(
+        /[.*+?^${}()|[\]\\]/g,
+        "\\$&"
+      );
+
+      query.bookingReference = {
+        $regex: escapedSearch,
+        $options: "i",
+      };
+    }
+
+    const [bookings, totalBookings] = await Promise.all([
+      Booking.find(query)
+        .populate("userId", "name email phone")
+        .populate(
+          "vehicleId",
+          "vehicleName registrationNumber connectorType"
+        )
+        .populate("stationId", "stationCode name address")
+        .populate(
+          "chargerId",
+          "chargerCode connectorType powerKW"
+        )
+        .populate("tariffId", "name")
+        .populate(
+          "depositPaymentId",
+          "amountPaise paymentType paymentMethod status createdAt"
+        )
+        .sort({ createdAt: -1 })
+        .skip((currentPage - 1) * pageSize)
+        .limit(pageSize)
+        .lean(),
+
+      Booking.countDocuments(query),
+    ]);
+
+    return res.status(200).json({
+      success: true,
+      count: bookings.length,
+      totalBookings,
+      currentPage,
+      totalPages: Math.ceil(totalBookings / pageSize),
+      bookings,
+    });
+  } catch (error) {
+    console.error("Get all bookings error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to fetch bookings",
+    });
+  }
+};
+
+// ==========================================
+// GET OPERATOR BOOKINGS
+// Only bookings from the operator's assigned stations
+// ==========================================
+const getOperatorBookings = async (req, res) => {
+  try {
+    const {
+      status,
+      search,
+      stationId,
+      page = 1,
+      limit = 10,
+    } = req.query;
+
+    const allowedStatuses = [
+      "PENDING_PAYMENT",
+      "CONFIRMED",
+      "CHECKED_IN",
+      "COMPLETED",
+      "CANCELLED",
+      "NO_SHOW",
+    ];
+
+    // Validate status
+    if (
+      status &&
+      status !== "ALL" &&
+      !allowedStatuses.includes(status)
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid booking status",
+      });
+    }
+
+    // Find only this operator's active stations
+    const assignedStations = await Station.find({
+      isActive: true,
+      "staff.operators": req.user.userId,
+    }).select("_id stationCode name");
+
+    const assignedStationIds = assignedStations.map(
+      (station) => station._id
+    );
+
+    if (assignedStationIds.length === 0) {
+      return res.status(200).json({
+        success: true,
+        count: 0,
+        totalBookings: 0,
+        currentPage: 1,
+        totalPages: 0,
+        stations: [],
+        bookings: [],
+      });
+    }
+
+    // If stationId is supplied, ensure it belongs to this operator
+    let stationFilter = assignedStationIds;
+
+    if (stationId) {
+      if (!mongoose.Types.ObjectId.isValid(stationId)) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid station ID",
+        });
+      }
+
+      const isAssigned = assignedStationIds.some(
+        (id) => id.toString() === stationId
+      );
+
+      if (!isAssigned) {
+        return res.status(403).json({
+          success: false,
+          message: "You are not assigned to this station",
+        });
+      }
+
+      stationFilter = [new mongoose.Types.ObjectId(stationId)];
+    }
+
+    // Pagination
+    const currentPage = Math.max(
+      1,
+      parseInt(page, 10) || 1
+    );
+
+    const pageSize = Math.min(
+      100,
+      Math.max(1, parseInt(limit, 10) || 10)
+    );
+
+    // Mandatory station-level restriction
+    const query = {
+      stationId: { $in: stationFilter },
+    };
+
+    if (status && status !== "ALL") {
+      query.status = status;
+    }
+
+    // Search by booking reference
+    if (search && search.trim()) {
+      const escapedSearch = search.trim().replace(
+        /[.*+?^${}()|[\]\\]/g,
+        "\\$&"
+      );
+
+      query.bookingReference = {
+        $regex: escapedSearch,
+        $options: "i",
+      };
+    }
+
+    const [bookings, totalBookings] = await Promise.all([
+      Booking.find(query)
+        .populate("userId", "name email phone")
+        .populate(
+          "vehicleId",
+          "vehicleName registrationNumber connectorType"
+        )
+        .populate(
+          "stationId",
+          "stationCode name address"
+        )
+        .populate(
+          "chargerId",
+          "chargerCode connectorType powerKW status"
+        )
+        .populate("tariffId", "name")
+        .populate(
+          "depositPaymentId",
+          "amountPaise paymentType paymentMethod status createdAt"
+        )
+        .sort({ createdAt: -1 })
+        .skip((currentPage - 1) * pageSize)
+        .limit(pageSize)
+        .lean(),
+
+      Booking.countDocuments(query),
+    ]);
+
+    return res.status(200).json({
+      success: true,
+      count: bookings.length,
+      totalBookings,
+      currentPage,
+      totalPages: Math.ceil(totalBookings / pageSize),
+      stations: assignedStations,
+      bookings,
+    });
+
+  } catch (error) {
+    console.error("Get operator bookings error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to fetch station bookings",
+    });
+  }
+};
+
+
+module.exports = {createBooking,getMyBookings,getAllBookings,getOperatorBookings,getBookingById,checkInBooking,rescheduleBooking,cancelBooking,checkChargerAvailability};

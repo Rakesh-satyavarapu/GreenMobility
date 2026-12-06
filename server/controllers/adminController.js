@@ -1,5 +1,6 @@
 const mongoose = require("mongoose");
-
+const AuditLog = require("../models/AuditLog");
+const createAuditLog = require("../utils/createAuditLog");
 const User = require("../models/User");
 const Station = require("../models/Station");
 const Charger = require("../models/Charger");
@@ -7,6 +8,7 @@ const Booking = require("../models/Booking");
 const ChargingSession = require("../models/ChargingSession");
 const Payment = require("../models/Payment");
 const MaintenanceTicket = require("../models/MaintenanceTicket");
+const emitEvent = require("../sockets/socketEvents");
 
 const staffRoles = [
   "STATION_OPERATOR",
@@ -23,6 +25,7 @@ const escapeRegex = (value) => {
 // 1. ADMIN DASHBOARD
 // GET /api/admin/dashboard
 // --------------------------------------------------
+
 const getAdminDashboard = async (req, res) => {
   try {
     const [
@@ -32,6 +35,8 @@ const getAdminDashboard = async (req, res) => {
       totalTechnicians,
       totalManagers,
       pendingStaff,
+      pendingStaffList,
+      recentActivities,
       approvedStaff,
       inactiveStaff,
       totalStations,
@@ -39,6 +44,7 @@ const getAdminDashboard = async (req, res) => {
       inactiveStations,
       totalChargers,
       activeChargers,
+      availableChargers,
       faultyChargers,
       maintenanceChargers,
       pendingBookings,
@@ -65,6 +71,21 @@ const getAdminDashboard = async (req, res) => {
         accountStatus: "PENDING",
       }),
 
+      User.find({
+        role: { $in: staffRoles },
+        accountStatus: "PENDING",
+      })
+        .select("name email phone role createdAt")
+        .sort({ createdAt: -1 })
+        .limit(5)
+        .lean(),
+
+      AuditLog.find()
+        .populate("userId", "name role")
+        .sort({ createdAt: -1 })
+        .limit(5)
+        .lean(),
+
       User.countDocuments({
         role: { $in: staffRoles },
         accountStatus: "APPROVED",
@@ -86,11 +107,19 @@ const getAdminDashboard = async (req, res) => {
 
       Charger.countDocuments({ isActive: true }),
 
+      // Available chargers
+      Charger.countDocuments({
+        isActive: true,
+        status: "AVAILABLE",
+      }),
+
+      // Faulty chargers
       Charger.countDocuments({
         isActive: true,
         status: "FAULTY",
       }),
 
+      // Chargers under maintenance
       Charger.countDocuments({
         isActive: true,
         status: "UNDER_MAINTENANCE",
@@ -117,6 +146,7 @@ const getAdminDashboard = async (req, res) => {
 
     return res.status(200).json({
       success: true,
+
       dashboard: {
         users: {
           total: totalUsers,
@@ -132,6 +162,9 @@ const getAdminDashboard = async (req, res) => {
           inactive: inactiveStaff,
         },
 
+        pendingStaffList,
+        recentActivities,
+
         stations: {
           total: totalStations,
           active: activeStations,
@@ -141,8 +174,16 @@ const getAdminDashboard = async (req, res) => {
         chargers: {
           total: totalChargers,
           active: activeChargers,
+          available: availableChargers,
           faulty: faultyChargers,
           underMaintenance: maintenanceChargers,
+          other: Math.max(
+            0,
+            activeChargers -
+              availableChargers -
+              faultyChargers -
+              maintenanceChargers
+          ),
         },
 
         bookings: {
@@ -173,27 +214,121 @@ const getAdminDashboard = async (req, res) => {
 };
 
 // Get all users (Admin only)
+// Get all users with search, filters and pagination
+// GET /api/admin/users
 const getAllUsers = async (req, res) => {
   try {
-    const users = await User.find()
-      .select("-password")
-      .sort({ createdAt: -1 });
+    const {
+      search,
+      role,
+      accountStatus,
+      page = 1,
+      limit = 10,
+    } = req.query;
+
+    const filter = {};
+
+    // Role filter
+    const allowedRoles = [
+      "EV_OWNER",
+      "STATION_OPERATOR",
+      "MAINTENANCE_TECHNICIAN",
+      "OPERATIONS_MANAGER",
+      "ADMIN",
+    ];
+
+    if (role && role !== "ALL") {
+      if (!allowedRoles.includes(role)) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid user role",
+        });
+      }
+
+      filter.role = role;
+    }
+
+    // Account status filter
+    const allowedStatuses = [
+      "PENDING",
+      "APPROVED",
+      "REJECTED",
+      "SUSPENDED",
+    ];
+
+    if (accountStatus && accountStatus !== "ALL") {
+      if (!allowedStatuses.includes(accountStatus)) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid account status",
+        });
+      }
+
+      filter.accountStatus = accountStatus;
+    }
+
+    // Search by name, email or phone
+    if (search) {
+      if (typeof search !== "string" || search.trim().length > 100) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid search value",
+        });
+      }
+
+      const searchRegex = new RegExp(
+        escapeRegex(search.trim()),
+        "i"
+      );
+
+      filter.$or = [
+        { name: searchRegex },
+        { email: searchRegex },
+        { phone: searchRegex },
+      ];
+    }
+
+    // Pagination validation
+    const currentPage = Math.max(1, parseInt(page, 10) || 1);
+    const pageLimit = Math.min(
+      100,
+      Math.max(1, parseInt(limit, 10) || 10)
+    );
+
+    const skip = (currentPage - 1) * pageLimit;
+
+    // Fetch matching users and total count
+    const [users, totalUsers] = await Promise.all([
+      User.find(filter)
+        .select("-password")
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(pageLimit),
+
+      User.countDocuments(filter),
+    ]);
+
+    const totalPages = Math.ceil(totalUsers / pageLimit);
 
     return res.status(200).json({
       success: true,
       count: users.length,
-      users
+      totalUsers,
+      currentPage,
+      totalPages,
+      users,
     });
 
   } catch (error) {
+    console.error("Get all users error:", error);
+
     return res.status(500).json({
       success: false,
       message: "Failed to fetch users",
-      error: error.message
+      error: error.message,
     });
   }
 };
-
 
 // Get user by ID (Admin only)
 const getUserById = async (req, res) => {
@@ -230,7 +365,6 @@ const getUserById = async (req, res) => {
   }
 };
 
-
 // Remove user from station staff assignments
 const removeStaffAssignments = async (userId) => {
   await Station.updateMany(
@@ -253,31 +387,34 @@ const removeStaffAssignments = async (userId) => {
   );
 };
 
-
 // Activate or deactivate user (Admin only)
+
 const updateUserStatus = async (req, res) => {
   try {
     const { id } = req.params;
-    const { isActive } = req.body;
+    const { accountStatus } = req.body;
 
     if (!mongoose.isValidObjectId(id)) {
       return res.status(400).json({
         success: false,
-        message: "Invalid user ID"
+        message: "Invalid user ID",
       });
     }
 
-    if (typeof isActive !== "boolean") {
+    if (!["APPROVED", "SUSPENDED"].includes(accountStatus)) {
       return res.status(400).json({
         success: false,
-        message: "isActive must be true or false"
+        message: "Account status must be APPROVED or SUSPENDED",
       });
     }
 
-    if (id === req.user.userId && !isActive) {
+    if (
+      id === req.user.userId &&
+      accountStatus === "SUSPENDED"
+    ) {
       return res.status(400).json({
         success: false,
-        message: "You cannot deactivate your own account"
+        message: "You cannot suspend your own account",
       });
     }
 
@@ -286,47 +423,67 @@ const updateUserStatus = async (req, res) => {
     if (!user) {
       return res.status(404).json({
         success: false,
-        message: "User not found"
+        message: "User not found",
       });
     }
 
-    user.isActive = isActive;
+    user.accountStatus = accountStatus;
+    user.isActive = accountStatus === "APPROVED";
+
     await user.save();
 
-    // Remove assignments when staff is deactivated
-    if (!isActive) {
-      const staffRoles = [
-        "STATION_OPERATOR",
-        "MAINTENANCE_TECHNICIAN",
-        "OPERATIONS_MANAGER"
-      ];
-
-      if (staffRoles.includes(user.role)) {
-        await removeStaffAssignments(user._id);
-      }
+    // Remove station assignments when staff is suspended
+    if (
+      accountStatus === "SUSPENDED" &&
+      staffRoles.includes(user.role)
+    ) {
+      await removeStaffAssignments(user._id);
     }
+
+    await createAuditLog({
+      userId: req.user.userId || req.user._id,
+      action: accountStatus === "SUSPENDED"
+        ? "USER_SUSPENDED"
+        : "USER_ACTIVATED",
+      entityType: "USER",
+      entityId: user._id,
+      description: `${user.name}'s account status changed to ${accountStatus}`,
+      metadata: {
+        previousStatus: accountStatus === "SUSPENDED" ? "APPROVED" : "SUSPENDED",
+        newStatus: accountStatus,
+      },
+      ipAddress: req.ip,
+    });
+
+    emitEvent(req, "user:statusUpdated", {
+      userId: user._id,
+      role: user.role,
+      accountStatus: user.accountStatus,
+      isActive: user.isActive,
+    });
 
     return res.status(200).json({
       success: true,
-      message: `User ${isActive ? "activated" : "deactivated"} successfully`,
+      message: `User ${accountStatus.toLowerCase()} successfully`,
       user: {
         id: user._id,
         name: user.name,
         email: user.email,
         role: user.role,
-        isActive: user.isActive
-      }
+        accountStatus: user.accountStatus,
+        isActive: user.isActive,
+      },
     });
-
   } catch (error) {
+    console.error("Update user status error:", error);
+
     return res.status(500).json({
       success: false,
       message: "Failed to update user status",
-      error: error.message
+      error: error.message,
     });
   }
 };
-
 
 // Change user role (Admin only)
 const updateUserRole = async (req, res) => {
@@ -400,6 +557,27 @@ const updateUserRole = async (req, res) => {
 
     await user.save();
 
+    if (oldRole !== role) {
+      await createAuditLog({
+        userId: req.user.userId || req.user._id,
+        action: "USER_ROLE_CHANGED",
+        entityType: "USER",
+        entityId: user._id,
+        description: `Changed ${user.name}'s role from ${oldRole} to ${role}`,
+        metadata: {
+          previousRole: oldRole,
+          newRole: role,
+        },
+        ipAddress: req.ip,
+      });
+    }
+
+    emitEvent(req, "user:roleUpdated", {
+      userId: user._id,
+      previousRole: oldRole,
+      newRole: user.role,
+    });
+
     return res.status(200).json({
       success: true,
       message: "User role updated successfully",
@@ -421,7 +599,6 @@ const updateUserRole = async (req, res) => {
     });
   }
 };
-
 
 // --------------------------------------------------
 // 2. GET PENDING STAFF
@@ -452,7 +629,6 @@ const getPendingStaff = async (req, res) => {
     });
   }
 };
-
 
 // --------------------------------------------------
 // 3. GET ALL STAFF
@@ -582,6 +758,20 @@ const approveStaff = async (req, res) => {
 
     await staff.save();
 
+    await createAuditLog({
+      userId: req.user.userId || req.user._id,
+      action: "STAFF_APPROVED",
+      entityType: "USER",
+      entityId: staff._id,
+      description: `Approved staff application for ${staff.name}`,
+      metadata: { staffRole: staff.role },
+      ipAddress: req.ip,
+    });
+    emitEvent(req, "staff:approved", {
+      staffId: staff._id,
+      role: staff.role,
+    });
+
     return res.status(200).json({
       success: true,
       message: "Staff application approved successfully",
@@ -643,6 +833,21 @@ const rejectStaff = async (req, res) => {
 
     await staff.save();
 
+    await createAuditLog({
+      userId: req.user.userId || req.user._id,
+      action: "STAFF_REJECTED",
+      entityType: "USER",
+      entityId: staff._id,
+      description: `Rejected staff application for ${staff.name}`,
+      metadata: { staffRole: staff.role },
+      ipAddress: req.ip,
+    });
+
+    emitEvent(req, "staff:rejected", {
+      staffId: staff._id,
+      role: staff.role,
+    });
+
     return res.status(200).json({
       success: true,
       message: "Staff application rejected successfully",
@@ -657,10 +862,8 @@ const rejectStaff = async (req, res) => {
   }
 };
 
-
 //6.update staff
 // Admin updates staff details
-
 const updateStaff = async (req, res) => {
   try {
     const { id } = req.params;
@@ -839,6 +1042,9 @@ const updateStaff = async (req, res) => {
     }
 
     await staff.save();
+    emitEvent(req, "staff:updated", {
+      staffId: staff._id,
+    });
 
     return res.status(200).json({
       success: true,
@@ -864,9 +1070,6 @@ const updateStaff = async (req, res) => {
     });
   }
 };
-
-
-
 
 module.exports = {
   // Dashboard

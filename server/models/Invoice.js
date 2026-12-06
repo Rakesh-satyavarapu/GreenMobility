@@ -31,7 +31,12 @@ const invoiceSchema = new mongoose.Schema(
     userId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",
-      required: true,
+      default: null,
+    },
+    guestCustomerId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "GuestCustomer",
+      default: null,
     },
 
     // Original security deposit payment
@@ -166,7 +171,7 @@ invoiceSchema.index({ userId: 1, issuedAt: -1 });
 invoiceSchema.index({ stationId: 1, issuedAt: -1 });
 invoiceSchema.index({ bookingId: 1 });
 invoiceSchema.index({ status: 1, issuedAt: -1 });
-
+invoiceSchema.index({ guestCustomerId: 1, issuedAt: -1 });
 module.exports = mongoose.model("Invoice", invoiceSchema);
 
 
