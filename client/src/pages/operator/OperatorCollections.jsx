@@ -354,9 +354,7 @@ function OperatorCollections() {
           </div>
           <div>
             <span>Received Amount</span>
-            <strong>
-              {formatMoney(getReceivedAmount(invoice))}
-            </strong>
+            <h3>{formatMoney(collectedAmount)}</h3>
           </div>
         </div>
 
@@ -509,11 +507,10 @@ function OperatorCollections() {
                       <span>Invoice date</span>
                       <strong>{formatDate(invoice.issuedAt)}</strong>
                     </div>
-
                     <div>
-                      <span>Amount paid</span>
+                      <span>Received Amount</span>
                       <strong>
-                        {formatMoney(invoice.amountPaidPaise)}
+                        {formatMoney(getReceivedAmount(invoice))}
                       </strong>
                     </div>
 
